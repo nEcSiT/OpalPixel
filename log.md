@@ -78,6 +78,11 @@
   - Tests upload and deletion, printing the public view URL.
 - [x] **Automated Tests (`tests/test_storage.py`):**
   - Added 6 unit tests verifying Appwrite configuration checks, local fallback, file deletion, and upload mock handling. Total test suite: **30/30 tests passing**.
+- [x] **Production Environment Transition:**
+  - Resolved missing `import os` in [app/extensions.py](file:///home/nicholas/OpalPixel/app/extensions.py) preventing production startup.
+  - Set `FLASK_ENV=production` and generated a secure 64-hex-character `SECRET_KEY` in [.env](file:///home/nicholas/OpalPixel/.env).
+  - Verified WSGI configuration compatibility with `gunicorn --check-config wsgi:app`.
+  - Confirmed all 30 test suite cases pass cleanly under production environment settings.
 
 ---
 

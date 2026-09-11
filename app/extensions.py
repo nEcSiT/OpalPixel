@@ -5,6 +5,7 @@ Extensions are instantiated here (without an app) and bound to the
 application inside the factory function ``create_app``.
 """
 
+import os
 import mongoengine
 from flask_login import LoginManager
 from flask_wtf.csrf import CSRFProtect
