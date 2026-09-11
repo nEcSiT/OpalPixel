@@ -32,12 +32,6 @@ class Config:
     CLOUDINARY_API_KEY = os.environ.get("CLOUDINARY_API_KEY", "")
     CLOUDINARY_API_SECRET = os.environ.get("CLOUDINARY_API_SECRET", "")
 
-    # Appwrite (Self-Hosted or Cloud Storage & Backend Services)
-    APPWRITE_ENDPOINT = os.environ.get("APPWRITE_ENDPOINT", "http://localhost/v1")
-    APPWRITE_PROJECT_ID = os.environ.get("APPWRITE_PROJECT_ID", "")
-    APPWRITE_API_KEY = os.environ.get("APPWRITE_API_KEY", "")
-    APPWRITE_BUCKET_ID = os.environ.get("APPWRITE_BUCKET_ID", "opalpixel-storage")
-
     # Company & Payment Information
     COMPANY_DETAILS = {
         "name": "OpalPixel",

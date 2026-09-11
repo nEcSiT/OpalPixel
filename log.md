@@ -1,6 +1,6 @@
 # OpalPixel Development Log & Roadmap
 
-**Current Status:** Active & Fully Tested (All 30 automated tests passing)  
+**Current Status:** Active & Fully Tested (All 29 automated tests passing)  
 **Last Updated:** September 2026  
 **Repository:** OpalPixel
 
@@ -10,9 +10,9 @@
 
 ### Architecture Decisions & Scope
 - **Database:** MongoDB (MongoDB Atlas / local MongoEngine) remains the authoritative database for all documents: `User`, `Invoice`, `Receipt`, and `PasswordResetRequest`.
-- **File & Image Storage:** Appwrite Storage (Self-Hosted instance or Appwrite Cloud) is integrated as the primary backend service for worker profile photos and documents, with automatic fallback to Cloudinary and local static storage.
-- **Self-Hosted Appwrite Provisioning:** Complete Docker Compose setup, environment templates, and an automated diagnostics tool (`init_appwrite.py`) are provided in `appwrite/` to easily start and configure self-hosted Appwrite.
-- **Verification:** Automated test suite runs via `./venv/bin/pytest` with **30/30 tests passing**.
+- **File & Image Storage:** Cloudinary Image CDN is integrated for worker profile photos, with zero-config local disk storage fallback (`app/static/uploads/`). Appwrite has been completely decommissioned and removed from the codebase.
+- **Hosting & Deployment:** Render.com native web service configuration via [`render.yaml`](file:///home/nicholas/OpalPixel/render.yaml) using Python 3.11, Gunicorn WSGI runner (`wsgi:app`), auto-generated secrets, and MongoDB Atlas database connectivity.
+- **Verification:** Automated test suite runs via `./venv/bin/pytest` with **29/29 tests passing**.
 
 ---
 
@@ -61,36 +61,21 @@
 
 ---
 
-### Phase 6: Appwrite Integration & Self-Hosted Storage Configuration (Completed)
-- [x] **Appwrite Python SDK Integration:** Added `appwrite>=24.0.0` to `requirements.txt` and installed into virtualenv.
-- [x] **Configuration Variables:** Added `APPWRITE_ENDPOINT`, `APPWRITE_PROJECT_ID`, `APPWRITE_API_KEY`, and `APPWRITE_BUCKET_ID` to `config.py` and `.env.example`.
-- [x] **User Model File Tracking:** Expanded `image_path` max length to 512 and added `image_file_id` in `app/models.py` to track and clean up replaced images in Appwrite Storage.
-- [x] **Unified Storage Service (`app/services/storage_service.py`):**
-  - Connects to Appwrite Storage with automatic fallback to Cloudinary and local disk (`app/static/uploads/`).
-  - Helper `upload_profile_image()` used across `create_worker` (`app/auth/routes.py`) and `edit_user` (`app/admin/routes.py`).
-  - Automatically cleans up replaced Appwrite images via `delete_file_from_appwrite()`.
-- [x] **Self-Hosted Docker Compose Setup (`appwrite/`):**
-  - Created `appwrite/docker-compose.yml` and `appwrite/.env.example` for running Appwrite with MariaDB, Redis, and Traefik reverse proxy.
-  - Created `appwrite/README.md` with step-by-step instructions.
-- [x] **Appwrite Diagnostics Tool (`init_appwrite.py`):**
-  - Verifies connection to self-hosted or cloud Appwrite instance.
-  - Automatically provisions the `opalpixel-storage` bucket with public read permissions (`Role.any()`).
-  - Tests upload and deletion, printing the public view URL.
-- [x] **Automated Tests (`tests/test_storage.py`):**
-  - Added 6 unit tests verifying Appwrite configuration checks, local fallback, file deletion, and upload mock handling. Total test suite: **30/30 tests passing**.
-- [x] **Production Environment Transition:**
-  - Resolved missing `import os` in [app/extensions.py](file:///home/nicholas/OpalPixel/app/extensions.py) preventing production startup.
-  - Set `FLASK_ENV=production` and generated a secure 64-hex-character `SECRET_KEY` in [.env](file:///home/nicholas/OpalPixel/.env).
+### Phase 6: Appwrite Decommissioning & Render Deployment Preparation (Completed)
+- [x] **Complete Appwrite Removal:**
+  - Removed `appwrite/` directory (`docker-compose.yml`, `.env.example`, `README.md`).
+  - Removed `init_appwrite.py` diagnostics tool.
+  - Removed `appwrite` dependency from `requirements.txt`.
+  - Removed Appwrite settings from `config.py`, `.env`, `.env.example`, and `render.yaml`.
+- [x] **Streamlined Storage Service (`app/services/storage_service.py`):**
+  - Uses Cloudinary for cloud photo delivery with automatic fallback to local storage (`app/static/uploads/`).
+  - Removed Appwrite SDK imports and credentials management.
+- [x] **Updated Storage Test Suite (`tests/test_storage.py`):**
+  - Tested Cloudinary upload success, Cloudinary network error local fallback, disallowed extensions, empty file uploads, and local directory fallback.
+  - Test suite passes with 29/29 tests.
+- [x] **Render.com Deployment Configuration:**
+  - Configured [render.yaml](file:///home/nicholas/OpalPixel/render.yaml) blueprint specification for native Render Web Service hosting with Python 3.11, Gunicorn (`wsgi:app`), auto-generated secret keys, and MongoDB Atlas configuration.
   - Verified WSGI configuration compatibility with `gunicorn --check-config wsgi:app`.
-  - Confirmed all 30 test suite cases pass cleanly under production environment settings.
-- [x] **Render.com Deployment Configuration & Appwrite Deployment Cleanup:**
-  - Removed Appwrite Cloud deployment artifacts (`appwrite.json`, `.appwriteignore`, `main.py`, and runtime workaround `app_config.py`).
-  - Restored clean `from config import config_by_name` import in `app/__init__.py`.
-  - Added standalone execution support in `wsgi.py` (`python wsgi.py`) alongside production WSGI runner `gunicorn wsgi:app`.
-  - Configured [render.yaml](file:///home/nicholas/OpalPixel/render.yaml) blueprint specification for native Render Web Service hosting with Python 3.11, Gunicorn, auto-generated secret keys, and MongoDB Atlas configuration.
-  - Verified WSGI configuration compatibility with `gunicorn --check-config wsgi:app`.
-  - Confirmed all 30 test suite cases pass cleanly.
-
 
 ---
 
@@ -102,7 +87,7 @@ The following tasks represent the next phase of development enhancements:
 - [ ] **1. PDF Generation Service:**
   - Add server-side PDF generation for invoices and receipts (e.g., using WeasyPrint, pdfkit, or ReportLab) to enable one-click PDF downloading in addition to print styling.
 - [ ] **2. Production Environment Validation:**
-  - Provide health check endpoint (`/healthz`) to verify MongoDB Atlas connection latency and Appwrite / Cloudinary storage health.
+  - Provide health check endpoint (`/healthz`) to verify MongoDB Atlas connection latency and Cloudinary storage health.
 - [ ] **3. Email Notifications:**
   - Implement email delivery (via SendGrid / SMTP) to send invoice receipts and payment reminder notices directly to `client_email`.
 
@@ -120,22 +105,18 @@ The following tasks represent the next phase of development enhancements:
 ```bash
 source venv/bin/activate
 python3 run.py
+# or via WSGI:
+python3 wsgi.py
 ```
 
-### Self-Hosted Appwrite Setup
+### Running with Gunicorn (Production Mode)
 ```bash
-# 1. Start Appwrite container stack
-cd appwrite
-cp .env.example .env
-docker compose up -d
-
-# 2. Configure .env in project root with your Appwrite project ID and API key
-# 3. Provision storage bucket and test connection
-python3 init_appwrite.py
+source venv/bin/activate
+gunicorn wsgi:app
 ```
 
 ### Running the Automated Test Suite
 ```bash
 ./venv/bin/pytest
 ```
-*Expected: 30 passed.*
+*Expected: 29 passed.*

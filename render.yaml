@@ -19,12 +19,3 @@ services:
         sync: false  # Optional: Cloudinary API key
       - key: CLOUDINARY_API_SECRET
         sync: false  # Optional: Cloudinary API secret
-      - key: APPWRITE_ENDPOINT
-        sync: false  # Optional: Appwrite storage endpoint
-      - key: APPWRITE_PROJECT_ID
-        sync: false  # Optional: Appwrite storage project ID
-      - key: APPWRITE_API_KEY
-        sync: false  # Optional: Appwrite storage API key
-      - key: APPWRITE_BUCKET_ID
-        value: opalpixel-storage
-
