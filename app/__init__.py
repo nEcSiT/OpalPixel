@@ -124,3 +124,19 @@ def _seed_admin() -> None:
     except Exception as e:
         print(f"Could not seed admin: {e}")
 
+
+def __getattr__(name: str):
+    """
+    Lazy attribute loader (PEP 562).
+    Allows WSGI servers (e.g. Render running 'gunicorn app:app') to load
+    the application cleanly without executing create_app() on module imports.
+    """
+    if name == "app":
+        global app
+        app = create_app()
+        return app
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+__all__ = ["create_app", "app"]
+
