@@ -1,0 +1,22 @@
+{
+  "projectId": "opalpixel",
+  "projectName": "OpalPixel",
+  "functions": [
+    {
+      "$id": "opalpixel-backend",
+      "name": "OpalPixel Backend",
+      "runtime": "python-3.10",
+      "path": ".",
+      "entrypoint": "main.py",
+      "commands": "pip install -r requirements.txt",
+      "ignore": [
+        "venv",
+        ".git",
+        "tests",
+        "appwrite",
+        ".pytest_cache",
+        "__pycache__"
+      ]
+    }
+  ]
+}
