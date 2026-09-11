@@ -12,4 +12,19 @@ services:
       - key: SECRET_KEY
         generateValue: true
       - key: MONGODB_URI
-        sync: false  # Set in Render dashboard to your Atlas connection string
+        sync: false  # Required: MongoDB Atlas connection string
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false  # Optional: Cloudinary cloud name for profile images
+      - key: CLOUDINARY_API_KEY
+        sync: false  # Optional: Cloudinary API key
+      - key: CLOUDINARY_API_SECRET
+        sync: false  # Optional: Cloudinary API secret
+      - key: APPWRITE_ENDPOINT
+        sync: false  # Optional: Appwrite storage endpoint
+      - key: APPWRITE_PROJECT_ID
+        sync: false  # Optional: Appwrite storage project ID
+      - key: APPWRITE_API_KEY
+        sync: false  # Optional: Appwrite storage API key
+      - key: APPWRITE_BUCKET_ID
+        value: opalpixel-storage
+

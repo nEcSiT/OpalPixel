@@ -11,10 +11,7 @@ import cloudinary
 from flask import Flask, render_template
 from flask_login import current_user
 
-try:
-    from app_config import config_by_name
-except ImportError:
-    from config import config_by_name
+from config import config_by_name
 
 
 def create_app(config_name: str | None = None) -> Flask:

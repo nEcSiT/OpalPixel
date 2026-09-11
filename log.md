@@ -83,14 +83,14 @@
   - Set `FLASK_ENV=production` and generated a secure 64-hex-character `SECRET_KEY` in [.env](file:///home/nicholas/OpalPixel/.env).
   - Verified WSGI configuration compatibility with `gunicorn --check-config wsgi:app`.
   - Confirmed all 30 test suite cases pass cleanly under production environment settings.
-- [x] **Appwrite Cloud Serverless Deployment:**
-  - Configured Appwrite CLI and authenticated session for Appwrite Cloud (`fra.cloud.appwrite.io`).
-  - Added `.appwriteignore` to exclude local virtualenv (`venv/`), git, and caches, reducing archive to ~280KB.
-  - Resolved Open-Runtimes module namespace collision (`config.py` vs `/usr/local/server/src/config.py`) by creating `app_config.py`.
-  - Added sys.path resolution and lifecycle logging in `main.py`.
-  - Configured function build commands (`pip install -r requirements.txt`) and 60-second execution timeout.
-  - Successfully deployed and activated live deployment `6aa40f3c4ca4f15afd37` on function `6aa40884001ded794426`.
-  - Verified live executions: `/` (200 OK, 10.4KB) and `/login` (200 OK, 41ms response time).
+- [x] **Render.com Deployment Configuration & Appwrite Deployment Cleanup:**
+  - Removed Appwrite Cloud deployment artifacts (`appwrite.json`, `.appwriteignore`, `main.py`, and runtime workaround `app_config.py`).
+  - Restored clean `from config import config_by_name` import in `app/__init__.py`.
+  - Added standalone execution support in `wsgi.py` (`python wsgi.py`) alongside production WSGI runner `gunicorn wsgi:app`.
+  - Configured [render.yaml](file:///home/nicholas/OpalPixel/render.yaml) blueprint specification for native Render Web Service hosting with Python 3.11, Gunicorn, auto-generated secret keys, and MongoDB Atlas configuration.
+  - Verified WSGI configuration compatibility with `gunicorn --check-config wsgi:app`.
+  - Confirmed all 30 test suite cases pass cleanly.
+
 
 ---
 
