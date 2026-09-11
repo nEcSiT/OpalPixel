@@ -4,12 +4,31 @@ Bridges Appwrite Serverless Functions context (context.req / context.res) to Fla
 """
 
 import os
+import sys
 import urllib.parse
-from werkzeug.test import EnvironBuilder
-from app import create_app
+import traceback
 
-# Initialize Flask application
-app = create_app()
+# Ensure the function directory is at the front of sys.path for runtime imports
+_base_dir = os.path.dirname(os.path.abspath(__file__))
+if _base_dir not in sys.path:
+    sys.path.insert(0, _base_dir)
+
+from werkzeug.test import EnvironBuilder
+
+_app = None
+
+
+def get_app(context=None):
+    """Lazily initialize and return the Flask application instance."""
+    global _app
+    if _app is None:
+        if context:
+            context.log("[Appwrite] Starting create_app()...")
+        from app import create_app
+        _app = create_app()
+        if context:
+            context.log("[Appwrite] create_app() completed successfully.")
+    return _app
 
 
 def main(context):
@@ -19,9 +38,16 @@ def main(context):
     and returns response via `context.res.binary(...)`.
     """
     req = context.req
-
     method = getattr(req, "method", "GET").upper()
     path = getattr(req, "path", "/") or "/"
+
+    context.log(f"[Appwrite] Incoming execution request: {method} {path}")
+
+    try:
+        flask_app = get_app(context)
+    except Exception as e:
+        context.error(f"[Appwrite] Failed to initialize Flask app: {e}\n{traceback.format_exc()}")
+        return context.res.text(f"App initialization error: {e}", 500)
 
     # Query string extraction
     query_string = getattr(req, "query_string", "")
@@ -59,8 +85,14 @@ def main(context):
             status_code[0] = 200
         response_headers.extend(headers)
 
-    response_iter = app(environ, start_response)
-    response_body = b"".join(response_iter)
+    try:
+        context.log("[Appwrite] Dispatching to Flask WSGI handler...")
+        response_iter = flask_app(environ, start_response)
+        response_body = b"".join(response_iter)
+        context.log(f"[Appwrite] WSGI response finished (Status: {status_code[0]}, bytes: {len(response_body)})")
+    except Exception as e:
+        context.error(f"Error handling request {method} {path}: {e}\n{traceback.format_exc()}")
+        return context.res.text(f"Internal server error: {e}", 500)
 
     # Format headers for Appwrite response
     resp_headers_dict = {}
@@ -75,4 +107,4 @@ def main(context):
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))
-    app.run(host="0.0.0.0", port=port, debug=True)
+    get_app().run(host="0.0.0.0", port=port, debug=True)

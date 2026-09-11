@@ -11,7 +11,10 @@ import cloudinary
 from flask import Flask, render_template
 from flask_login import current_user
 
-from config import config_by_name
+try:
+    from app_config import config_by_name
+except ImportError:
+    from config import config_by_name
 
 
 def create_app(config_name: str | None = None) -> Flask:
@@ -99,7 +102,7 @@ def create_app(config_name: str | None = None) -> Flask:
         os.environ.get("WERKZEUG_RUN_MAIN") is None
         and os.environ.get("FLASK_RUN_FROM_CLI") == "true"
     )
-    if not is_reloader_parent:
+    if not is_reloader_parent and app.config.get("DB_INITIALIZED"):
         with app.app_context():
             _seed_admin()
 

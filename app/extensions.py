@@ -23,6 +23,7 @@ def init_db(app):
                 mongo_client_class=mongomock.MongoClient,
                 uuidRepresentation="standard",
             )
+            app.config["DB_INITIALIZED"] = True
             return
         except ImportError:
             pass
@@ -43,6 +44,7 @@ def init_db(app):
         )
         # Test connection readiness
         conn.admin.command("ping")
+        app.config["DB_INITIALIZED"] = True
     except Exception as e:
         if is_dev:
             try:
@@ -58,6 +60,7 @@ def init_db(app):
                     f"[Notice] MongoDB connection to {mongodb_uri} failed ({e}).\n"
                     "--> Falling back to in-memory mongomock database for local preview/development."
                 )
+                app.config["DB_INITIALIZED"] = True
                 return
             except ImportError:
                 pass
