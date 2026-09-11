@@ -27,16 +27,18 @@ def init_db(app):
         except ImportError:
             pass
 
-    mongodb_uri = app.config.get(
-        "MONGODB_URI", "mongodb://localhost:27017/opalpixel"
-    )
+    mongodb_uri = str(
+        app.config.get("MONGODB_URI", "mongodb://localhost:27017/opalpixel")
+    ).strip("\"'")
     is_dev = app.config.get("DEBUG", False) or os.environ.get("FLASK_ENV") == "development"
+    is_remote = "mongodb+srv" in mongodb_uri or ("localhost" not in mongodb_uri and "127.0.0.1" not in mongodb_uri)
+    timeout_ms = 8000 if (is_remote or not is_dev) else 2000
 
     try:
         conn = mongoengine.connect(
             host=mongodb_uri,
-            serverSelectionTimeoutMS=2000,
-            connectTimeoutMS=2000,
+            serverSelectionTimeoutMS=timeout_ms,
+            connectTimeoutMS=timeout_ms,
             uuidRepresentation="standard",
         )
         # Test connection readiness

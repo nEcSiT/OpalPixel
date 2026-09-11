@@ -20,7 +20,7 @@ class Config:
     # MongoDB
     MONGODB_URI = os.environ.get(
         "MONGODB_URI", "mongodb://localhost:27017/opalpixel"
-    )
+    ).strip("\"'")
 
     # File uploads
     UPLOAD_FOLDER = os.path.join(basedir, "app", "static", "uploads")
