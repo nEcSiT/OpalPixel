@@ -5,15 +5,15 @@
   <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
     <div class="flex items-center gap-4">
       <div class="flex bg-white dark:bg-surface-card-dark rounded-lg p-1 border border-neutral-200 dark:border-white/10">
-        <button onclick="filterDocuments('all')" class="doc-tab px-4 py-2 rounded-md text-sm font-bold transition-colors bg-accent text-white" data-tab="all">
+        <a href="{{ url_for('admin.document_logs', type='all', date_from=current_date_from, date_to=current_date_to, worker=current_worker, status=current_status) }}" class="doc-tab px-4 py-2 rounded-md text-sm font-bold transition-colors {{ 'bg-accent text-white' if current_type == 'all' else 'text-neutral-500 dark:text-neutral-400 hover:bg-neutral-50 dark:hover:bg-white/5' }}">
           All Records
-        </button>
-        <button onclick="filterDocuments('invoice')" class="doc-tab px-4 py-2 rounded-md text-sm font-bold transition-colors text-neutral-500 dark:text-neutral-400 hover:bg-neutral-50 dark:hover:bg-white/5" data-tab="invoice">
+        </a>
+        <a href="{{ url_for('admin.document_logs', type='invoice', date_from=current_date_from, date_to=current_date_to, worker=current_worker, status=current_status) }}" class="doc-tab px-4 py-2 rounded-md text-sm font-bold transition-colors {{ 'bg-accent text-white' if current_type == 'invoice' else 'text-neutral-500 dark:text-neutral-400 hover:bg-neutral-50 dark:hover:bg-white/5' }}">
           Invoices ({{ invoices|length }})
-        </button>
-        <button onclick="filterDocuments('receipt')" class="doc-tab px-4 py-2 rounded-md text-sm font-bold transition-colors text-neutral-500 dark:text-neutral-400 hover:bg-neutral-50 dark:hover:bg-white/5" data-tab="receipt">
+        </a>
+        <a href="{{ url_for('admin.document_logs', type='receipt', date_from=current_date_from, date_to=current_date_to, worker=current_worker, status=current_status) }}" class="doc-tab px-4 py-2 rounded-md text-sm font-bold transition-colors {{ 'bg-accent text-white' if current_type == 'receipt' else 'text-neutral-500 dark:text-neutral-400 hover:bg-neutral-50 dark:hover:bg-white/5' }}">
           Receipts ({{ receipts|length }})
-        </button>
+        </a>
       </div>
     </div>
     <div class="flex items-center gap-2 text-sm text-neutral-500 dark:text-neutral-400">
@@ -25,6 +25,7 @@
   <!-- Filters Bar -->
   <div class="bg-white dark:bg-surface-card-dark rounded-xl border border-neutral-200 dark:border-white/10 p-4 mb-6">
     <form method="GET" class="flex flex-wrap items-center gap-4">
+      <input type="hidden" name="type" value="{{ current_type }}">
       <div class="flex items-center gap-2 text-neutral-500 dark:text-neutral-400">
         <span class="material-symbols-outlined text-[20px]">tune</span>
       </div>
@@ -33,9 +34,9 @@
       <div class="flex items-center gap-2">
         <span class="material-symbols-outlined text-[18px] text-neutral-500 dark:text-neutral-400">calendar_today</span>
         <span class="text-sm font-medium text-neutral-500 dark:text-neutral-400">Date Range</span>
-        <input type="date" name="start_date" value="{{ request.args.get('start_date', '') }}" class="px-3 py-1.5 text-sm border border-neutral-200 dark:border-white/10 rounded-lg focus:ring-2 focus:ring-accent/20 focus:border-accent dark:bg-surface-card-dark dark:text-white">
+        <input type="date" name="date_from" value="{{ current_date_from }}" class="px-3 py-1.5 text-sm border border-neutral-200 dark:border-white/10 rounded-lg focus:ring-2 focus:ring-accent/20 focus:border-accent dark:bg-surface-card-dark dark:text-white">
         <span class="text-neutral-500 dark:text-neutral-400">to</span>
-        <input type="date" name="end_date" value="{{ request.args.get('end_date', '') }}" class="px-3 py-1.5 text-sm border border-neutral-200 dark:border-white/10 rounded-lg focus:ring-2 focus:ring-accent/20 focus:border-accent dark:bg-surface-card-dark dark:text-white">
+        <input type="date" name="date_to" value="{{ current_date_to }}" class="px-3 py-1.5 text-sm border border-neutral-200 dark:border-white/10 rounded-lg focus:ring-2 focus:ring-accent/20 focus:border-accent dark:bg-surface-card-dark dark:text-white">
       </div>
 
       <div class="h-6 w-[1px] bg-neutral-200 dark:bg-white/10"></div>
@@ -44,10 +45,10 @@
       <div class="flex items-center gap-2">
         <span class="material-symbols-outlined text-[18px] text-neutral-500 dark:text-neutral-400">person</span>
         <span class="text-sm font-medium text-neutral-500 dark:text-neutral-400">Worker</span>
-        <select name="worker_id" class="px-3 py-1.5 text-sm border border-neutral-200 dark:border-white/10 rounded-lg focus:ring-2 focus:ring-accent/20 focus:border-accent bg-white dark:bg-surface-card-dark dark:text-white">
+        <select name="worker" class="px-3 py-1.5 text-sm border border-neutral-200 dark:border-white/10 rounded-lg focus:ring-2 focus:ring-accent/20 focus:border-accent bg-white dark:bg-surface-card-dark dark:text-white">
           <option value="">All Workers</option>
           {% for worker in workers %}
-          <option value="{{ worker.id }}" {{ 'selected' if request.args.get('worker_id') == worker.id|string else '' }}>{{ worker.full_name }}</option>
+          <option value="{{ worker.id }}" {{ 'selected' if current_worker == worker.id|string else '' }}>{{ worker.full_name }}</option>
           {% endfor %}
         </select>
       </div>
@@ -60,8 +61,8 @@
         <span class="text-sm font-medium text-neutral-500 dark:text-neutral-400">Status</span>
         <select name="status" class="px-3 py-1.5 text-sm border border-neutral-200 dark:border-white/10 rounded-lg focus:ring-2 focus:ring-accent/20 focus:border-accent bg-white dark:bg-surface-card-dark dark:text-white">
           <option value="">All Status</option>
-          <option value="Paid" {{ 'selected' if request.args.get('status') == 'Paid' else '' }}>Paid</option>
-          <option value="Pending" {{ 'selected' if request.args.get('status') == 'Pending' else '' }}>Pending</option>
+          <option value="Paid" {{ 'selected' if current_status == 'Paid' else '' }}>Paid</option>
+          <option value="Pending" {{ 'selected' if current_status == 'Pending' else '' }}>Pending</option>
         </select>
       </div>
 
@@ -70,6 +71,11 @@
       <button type="submit" class="px-6 py-2 bg-accent text-white rounded-lg font-bold text-sm hover:bg-accent-dark neon-glow transition-colors">
         Apply Filters
       </button>
+      {% if current_date_from or current_date_to or current_worker or current_status or current_type != 'all' %}
+      <a href="{{ url_for('admin.document_logs') }}" class="px-3 py-2 text-sm text-neutral-500 dark:text-neutral-400 hover:text-black dark:hover:text-white transition-colors font-medium">
+        Clear
+      </a>
+      {% endif %}
     </form>
   </div>
 
@@ -154,7 +160,7 @@
                     <span class="material-symbols-outlined text-[18px]">visibility</span> View
                   </a>
                   {% endif %}
-                  <button onclick="downloadDocument('{{ doc.type }}', {{ doc.id }})" class="flex items-center gap-2 px-3 py-2 text-sm text-neutral-500 dark:text-neutral-400 hover:bg-neutral-50 dark:hover:bg-white/5 w-full rounded-b-lg">
+                  <button onclick="downloadDocument('{{ doc.type }}', '{{ doc.id }}', '{{ doc.invoice_id or '' }}')" class="flex items-center gap-2 px-3 py-2 text-sm text-neutral-500 dark:text-neutral-400 hover:bg-neutral-50 dark:hover:bg-white/5 w-full rounded-b-lg">
                     <span class="material-symbols-outlined text-[18px]">download</span> Download
                   </button>
                 </div>
@@ -176,23 +182,29 @@
     </div>
 
     <!-- Pagination -->
-    {% if documents %}
+    {% if total_pages > 1 %}
     <div class="px-6 py-4 border-t border-neutral-200 dark:border-white/10 flex items-center justify-between">
-      <p class="text-sm text-neutral-500 dark:text-neutral-400">Showing 1 to {{ documents|length }} of {{ total_count }} entries</p>
+      <p class="text-sm text-neutral-500 dark:text-neutral-400">Page {{ current_page }} of {{ total_pages }} ({{ total_count }} records)</p>
       <div class="flex items-center gap-1">
-        <button class="size-8 rounded-lg border border-neutral-200 dark:border-white/10 flex items-center justify-center text-neutral-500 dark:text-neutral-400 hover:bg-neutral-50 dark:hover:bg-white/5">
+        {% if current_page > 1 %}
+        <a href="{{ url_for('admin.document_logs', page=current_page-1, type=current_type, date_from=current_date_from, date_to=current_date_to, worker=current_worker, status=current_status) }}" class="size-8 rounded-lg border border-neutral-200 dark:border-white/10 flex items-center justify-center text-neutral-500 dark:text-neutral-400 hover:bg-neutral-50 dark:hover:bg-white/5">
           <span class="material-symbols-outlined text-[18px]">chevron_left</span>
-        </button>
-        <button class="size-8 rounded-lg bg-accent text-white flex items-center justify-center font-bold text-sm">1</button>
-        {% if total_count > 10 %}
-        <button class="size-8 rounded-lg border border-neutral-200 dark:border-white/10 flex items-center justify-center text-neutral-500 dark:text-neutral-400 hover:bg-neutral-50 dark:hover:bg-white/5 font-bold text-sm">2</button>
-        <button class="size-8 rounded-lg border border-neutral-200 dark:border-white/10 flex items-center justify-center text-neutral-500 dark:text-neutral-400 hover:bg-neutral-50 dark:hover:bg-white/5 font-bold text-sm">3</button>
-        <span class="px-2 text-neutral-500 dark:text-neutral-400">...</span>
-        <button class="size-8 rounded-lg border border-neutral-200 dark:border-white/10 flex items-center justify-center text-neutral-500 dark:text-neutral-400 hover:bg-neutral-50 dark:hover:bg-white/5 font-bold text-sm">{{ (total_count // 10) + 1 }}</button>
+        </a>
         {% endif %}
-        <button class="size-8 rounded-lg border border-neutral-200 dark:border-white/10 flex items-center justify-center text-neutral-500 dark:text-neutral-400 hover:bg-neutral-50 dark:hover:bg-white/5">
+        {% for p in range(1, total_pages + 1) %}
+          {% if p == current_page %}
+            <span class="size-8 rounded-lg bg-accent text-white flex items-center justify-center font-bold text-sm">{{ p }}</span>
+          {% elif p <= 3 or p > total_pages - 2 or (p >= current_page - 1 and p <= current_page + 1) %}
+            <a href="{{ url_for('admin.document_logs', page=p, type=current_type, date_from=current_date_from, date_to=current_date_to, worker=current_worker, status=current_status) }}" class="size-8 rounded-lg border border-neutral-200 dark:border-white/10 flex items-center justify-center text-neutral-500 dark:text-neutral-400 hover:bg-neutral-50 dark:hover:bg-white/5 font-bold text-sm">{{ p }}</a>
+          {% elif p == 4 or p == total_pages - 2 %}
+            <span class="px-1 text-neutral-400">...</span>
+          {% endif %}
+        {% endfor %}
+        {% if current_page < total_pages %}
+        <a href="{{ url_for('admin.document_logs', page=current_page+1, type=current_type, date_from=current_date_from, date_to=current_date_to, worker=current_worker, status=current_status) }}" class="size-8 rounded-lg border border-neutral-200 dark:border-white/10 flex items-center justify-center text-neutral-500 dark:text-neutral-400 hover:bg-neutral-50 dark:hover:bg-white/5">
           <span class="material-symbols-outlined text-[18px]">chevron_right</span>
-        </button>
+        </a>
+        {% endif %}
       </div>
     </div>
     {% endif %}
@@ -203,36 +215,11 @@
 
 {% block scripts %}
 <script>
-function filterDocuments(type) {
-  const tabs = document.querySelectorAll('.doc-tab');
-  const rows = document.querySelectorAll('.document-row');
-  
-  // Update tabs
-  tabs.forEach(tab => {
-    if (tab.dataset.tab === type) {
-      tab.classList.add('bg-accent', 'text-white');
-      tab.classList.remove('text-neutral-500', 'dark:text-neutral-400', 'hover:bg-neutral-50', 'dark:hover:bg-white/5');
-    } else {
-      tab.classList.remove('bg-accent', 'text-white');
-      tab.classList.add('text-neutral-500', 'dark:text-neutral-400', 'hover:bg-neutral-50', 'dark:hover:bg-white/5');
-    }
-  });
-  
-  // Filter rows
-  rows.forEach(row => {
-    if (type === 'all' || row.dataset.type === type) {
-      row.style.display = '';
-    } else {
-      row.style.display = 'none';
-    }
-  });
-}
-
-function downloadDocument(type, id) {
+function downloadDocument(type, id, invoiceId) {
   if (type === 'invoice') {
     window.location.href = `/invoice/${id}`;
-  } else {
-    window.location.href = `/receipt/${id}`;
+  } else if (invoiceId) {
+    window.location.href = `/receipt/${invoiceId}`;
   }
 }
 

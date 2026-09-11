@@ -27,10 +27,10 @@
           {% for receipt in receipts %}
           <tr class="hover:bg-neutral-50 dark:hover:bg-white/5 transition-colors">
             <td class="px-6 py-4 font-bold text-sm font-mono text-black dark:text-white">{{ receipt.receipt_number }}</td>
-            <td class="px-6 py-4 text-sm font-mono">{{ receipt.invoice.invoice_number or ('#INV-' ~ receipt.invoice_id) }}</td>
-            <td class="px-6 py-4 text-sm font-medium">{{ receipt.invoice_id.client_name }}</td>
-            <td class="px-6 py-4 text-sm text-neutral-500 dark:text-neutral-400">{{ receipt.invoice_id.client_email or '—' }}</td>
-            <td class="px-6 py-4 text-sm text-neutral-500 dark:text-neutral-400">{{ receipt.invoice_id.client_phone or '—' }}</td>
+            <td class="px-6 py-4 text-sm font-mono">{{ receipt.invoice.invoice_number if receipt.invoice else ('#INV-' ~ receipt.invoice_id) }}</td>
+            <td class="px-6 py-4 text-sm font-medium">{{ receipt.invoice.client_name if receipt.invoice else '—' }}</td>
+            <td class="px-6 py-4 text-sm text-neutral-500 dark:text-neutral-400">{{ (receipt.invoice.client_email if receipt.invoice else None) or '—' }}</td>
+            <td class="px-6 py-4 text-sm text-neutral-500 dark:text-neutral-400">{{ (receipt.invoice.client_phone if receipt.invoice else None) or '—' }}</td>
             <td class="px-6 py-4 font-bold text-sm text-black dark:text-white">GH₵{{ "%.2f"|format(receipt.amount_paid) }}</td>
             <td class="px-6 py-4 text-sm text-neutral-500 dark:text-neutral-400">{{ receipt.payment_date.strftime('%b %d, %Y %H:%M') }}</td>
             <td class="px-6 py-4 text-right whitespace-nowrap">

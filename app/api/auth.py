@@ -104,6 +104,12 @@ def api_login():
     if not user or user.full_name.strip().casefold() != full_name.casefold():
         return jsonify({"error": "Invalid credentials"}), 401
 
+    # Verify password if user has one set
+    password = (data.get("password") or "").strip()
+    if user.password_hash:
+        if not password or not user.check_password(password):
+            return jsonify({"error": "Invalid password"}), 401
+
     token = generate_token(user)
     return jsonify({
         "token": token,

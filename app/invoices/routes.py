@@ -222,7 +222,35 @@ def view_receipt(invoice_id):
 
 
 # --------------------------------------------------------------------------
-# Static pages
+# Delete Invoice
+# --------------------------------------------------------------------------
+@invoices_bp.route("/delete/<invoice_id>", methods=["POST"])
+@login_required
+def delete(invoice_id):
+    invoice = _get_invoice(invoice_id)
+    if not invoice:
+        flash("Invoice not found.")
+        return redirect(request.referrer or url_for("admin.dashboard"))
+
+    if current_user.role != "admin" and invoice.user_id != current_user.id:
+        flash("You can only delete your own invoices.")
+        return redirect(request.referrer or url_for("worker.dashboard"))
+
+    if invoice.status == "Paid" and current_user.role != "admin":
+        flash("Cannot delete a paid invoice.")
+        return redirect(request.referrer or (url_for("admin.dashboard") if current_user.role == "admin" else url_for("worker.dashboard")))
+
+    inv_num = invoice.invoice_number or f"#{invoice.id}"
+    Receipt.objects(invoice_id=invoice.id).delete()
+    invoice.delete()
+    flash(f"Invoice {inv_num} deleted successfully.")
+    if current_user.role == "admin":
+        return redirect(url_for("admin.invoices_list"))
+    return redirect(url_for("worker.my_invoices"))
+
+
+# --------------------------------------------------------------------------
+# Static pages / Fallbacks
 # --------------------------------------------------------------------------
 @invoices_bp.route("/receipt-workflow")
 def receipt_workflow():
@@ -231,4 +259,8 @@ def receipt_workflow():
 
 @invoices_bp.route("/official-receipt")
 def official_receipt():
-    return render_template("official_receipt.html")
+    if current_user.is_authenticated:
+        if current_user.role == "admin":
+            return redirect(url_for("admin.receipts_list"))
+        return redirect(url_for("worker.my_receipts"))
+    return redirect(url_for("auth.login"))

@@ -57,6 +57,7 @@
             </div>
 
             <form class="space-y-5" action="{{ url_for('auth.login') }}" method="POST">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
                 <div class="flex flex-col gap-2">
                     <label class="text-neutral-700 dark:text-neutral-300 text-sm font-medium">Full Name</label>
                     <input name="full_name" class="input-field w-full rounded-lg text-neutral-900 dark:text-white border border-neutral-200 dark:border-white/10 bg-neutral-50 dark:bg-white/5 h-12 px-4 text-sm focus:outline-none" placeholder="Enter your full name" type="text" required />
@@ -64,6 +65,22 @@
                 <div class="flex flex-col gap-2">
                     <label class="text-neutral-700 dark:text-neutral-300 text-sm font-medium">Worker ID</label>
                     <input name="worker_id" class="input-field w-full rounded-lg text-neutral-900 dark:text-white border border-neutral-200 dark:border-white/10 bg-neutral-50 dark:bg-white/5 h-12 px-4 text-sm focus:outline-none" placeholder="Enter your worker ID" type="text" required />
+                </div>
+                <div class="flex flex-col gap-2">
+                    <div class="flex items-center justify-between">
+                        <label class="text-neutral-700 dark:text-neutral-300 text-sm font-medium">Password or 4-Digit Code <span class="text-xs text-neutral-400 font-normal">(optional)</span></label>
+                        <button type="button" onclick="openResetModal()" class="text-xs font-semibold text-accent hover:text-accent-dark dark:hover:text-accent-light hover:underline focus:outline-none">Forgot Password?</button>
+                    </div>
+                    <div class="relative">
+                        <input id="loginPassword" name="password" class="input-field w-full rounded-lg text-neutral-900 dark:text-white border border-neutral-200 dark:border-white/10 bg-neutral-50 dark:bg-white/5 h-12 pl-4 pr-11 text-sm focus:outline-none" placeholder="Enter your password or 4-digit code" type="password" />
+                        <button type="button" onclick="togglePasswordVisibility('loginPassword', 'loginEyeIcon')" class="absolute right-3 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-200 transition-colors focus:outline-none p-1 flex items-center justify-center" title="Toggle password visibility">
+                            <span id="loginEyeIcon" class="material-symbols-outlined text-[20px] select-none">visibility</span>
+                        </button>
+                    </div>
+                </div>
+                <div class="flex items-center gap-3">
+                    <input class="w-4 h-4 rounded border-neutral-300 dark:border-white/20 text-accent focus:ring-accent/30 focus:ring-offset-0 dark:bg-white/5" id="remember" name="remember" type="checkbox"/>
+                    <label class="text-sm text-neutral-500 dark:text-neutral-400" for="remember">Keep me logged in</label>
                 </div>
                 <button class="w-full bg-accent hover:bg-accent-dark text-white font-semibold py-3 px-4 rounded-lg transition-colors mt-2 neon-glow" type="submit">
                     Sign In
@@ -82,8 +99,6 @@
             </div>
         </div>
 
-
-
         <div class="mt-4 flex gap-6">
             <a class="text-neutral-400 dark:text-neutral-500 hover:text-accent text-xs transition-colors" href="#">Privacy Policy</a>
             <a class="text-neutral-400 dark:text-neutral-500 hover:text-accent text-xs transition-colors" href="#">Terms of Service</a>
@@ -91,7 +106,68 @@
         </div>
         <p class="text-neutral-300 dark:text-neutral-600 text-xs mt-4">&copy; 2026 OpalPixel. All rights reserved.</p>
     </div>
+
+    <!-- Forgot Password Modal -->
+    <div id="resetModal" class="hidden fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="bg-white dark:bg-surface-card-dark p-6 sm:p-8 rounded-2xl shadow-2xl w-full max-w-md border border-neutral-200 dark:border-white/10">
+            <div class="flex items-center justify-between mb-4">
+                <div class="flex items-center gap-3">
+                    <div class="size-10 rounded-full bg-accent/10 dark:bg-accent/20 flex items-center justify-center text-accent">
+                        <span class="material-symbols-outlined text-xl">lock_reset</span>
+                    </div>
+                    <div>
+                        <h2 class="text-lg font-bold text-neutral-900 dark:text-white">Reset Password</h2>
+                        <p class="text-xs text-neutral-500 dark:text-neutral-400">Request 4-digit code from Admin</p>
+                    </div>
+                </div>
+                <button type="button" onclick="closeResetModal()" class="size-8 flex items-center justify-center rounded-lg hover:bg-neutral-100 dark:hover:bg-white/5 text-neutral-400 hover:text-neutral-700 dark:hover:text-white transition-colors">
+                    <span class="material-symbols-outlined text-xl">close</span>
+                </button>
+            </div>
+            
+            <p class="text-sm text-neutral-600 dark:text-neutral-300 mb-5 leading-relaxed">
+                Enter your details below. An instant notification will be delivered to the System Administrator, who will generate a <strong>4-digit one-time code</strong> for your account.
+            </p>
+
+            <form action="{{ url_for('auth.request_password_reset') }}" method="POST" class="space-y-4">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                <div class="flex flex-col gap-1.5">
+                    <label class="text-neutral-700 dark:text-neutral-300 text-xs font-semibold uppercase tracking-wider">Full Name</label>
+                    <input name="full_name" class="input-field w-full rounded-lg text-neutral-900 dark:text-white border border-neutral-200 dark:border-white/10 bg-neutral-50 dark:bg-white/5 h-11 px-3 text-sm focus:outline-none" placeholder="e.g. Nicholas Dornyo" type="text" required />
+                </div>
+                <div class="flex flex-col gap-1.5">
+                    <label class="text-neutral-700 dark:text-neutral-300 text-xs font-semibold uppercase tracking-wider">Worker ID</label>
+                    <input name="worker_id" class="input-field w-full rounded-lg text-neutral-900 dark:text-white border border-neutral-200 dark:border-white/10 bg-neutral-50 dark:bg-white/5 h-11 px-3 text-sm focus:outline-none" placeholder="e.g. OPL-47820410" type="text" required />
+                </div>
+                <div class="pt-2 flex gap-3 justify-end">
+                    <button type="button" onclick="closeResetModal()" class="px-4 py-2.5 rounded-lg text-sm text-neutral-500 hover:bg-neutral-100 dark:hover:bg-white/5 transition-colors font-medium">Cancel</button>
+                    <button type="submit" class="px-5 py-2.5 rounded-lg text-sm bg-accent hover:bg-accent-dark text-white font-semibold transition-colors neon-glow flex items-center gap-2">
+                        <span class="material-symbols-outlined text-base">send</span>
+                        Send Request
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <script>
+        function togglePasswordVisibility(inputId, iconId) {
+            const inp = document.getElementById(inputId);
+            const icon = document.getElementById(iconId);
+            if (inp.type === 'password') {
+                inp.type = 'text';
+                icon.textContent = 'visibility_off';
+            } else {
+                inp.type = 'password';
+                icon.textContent = 'visibility';
+            }
+        }
+        function openResetModal() {
+            document.getElementById('resetModal').classList.remove('hidden');
+        }
+        function closeResetModal() {
+            document.getElementById('resetModal').classList.add('hidden');
+        }
         function getTheme(){return localStorage.getItem('opalpixel-theme')||'light'}
         function applyTheme(t){const h=document.documentElement;h.classList.add('transitioning');h.classList.toggle('dark',t==='dark');h.classList.toggle('light',t!=='dark');localStorage.setItem('opalpixel-theme',t);setTimeout(()=>h.classList.remove('transitioning'),350)}
         function toggleTheme(){applyTheme(getTheme()==='dark'?'light':'dark')}

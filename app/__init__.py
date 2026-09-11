@@ -34,10 +34,11 @@ def create_app(config_name: str | None = None) -> Flask:
     )
 
     # -- Extensions --------------------------------------------------------
-    from app.extensions import init_db, login_manager
+    from app.extensions import init_db, login_manager, csrf
 
     init_db(app)
     login_manager.init_app(app)
+    csrf.init_app(app)
 
     # -- Blueprints --------------------------------------------------------
     from app.auth import auth_bp
@@ -47,6 +48,8 @@ def create_app(config_name: str | None = None) -> Flask:
     from app.exports import exports_bp
     from app.api import api_bp
 
+    csrf.exempt(api_bp)
+
     app.register_blueprint(auth_bp)
     app.register_blueprint(admin_bp)
     app.register_blueprint(worker_bp)
@@ -54,14 +57,49 @@ def create_app(config_name: str | None = None) -> Flask:
     app.register_blueprint(exports_bp)
     app.register_blueprint(api_bp)
 
+    # -- Template Context Processors --------------------------------------
+    @app.context_processor
+    def inject_globals():
+        pending_resets = []
+        try:
+            from flask_login import current_user
+            if current_user.is_authenticated and current_user.role == "admin":
+                from app.models import PasswordResetRequest
+                pending_resets = list(
+                    PasswordResetRequest.objects(status__in=["pending", "approved"]).order_by("-date_requested")[:10]
+                )
+        except Exception:
+            pass
+
+        return {
+            "company": app.config.get("COMPANY_DETAILS", {}),
+            "pending_resets": pending_resets,
+            "pending_reset_count": sum(1 for r in pending_resets if r.status == "pending"),
+        }
+
+    # -- Force Password Reset Hook ----------------------------------------
+    @app.before_request
+    def check_force_password_reset():
+        from flask import request, redirect, url_for, session
+        from flask_login import current_user
+        if current_user.is_authenticated and session.get("force_password_reset"):
+            allowed = {"auth.reset_password", "auth.logout", "static"}
+            if request.endpoint and request.endpoint not in allowed:
+                return redirect(url_for("auth.reset_password"))
+
     # -- Root landing page ------------------------------------------------
     @app.route("/")
     def index():
         return render_template("landing.html")
 
+
     # -- Database bootstrap ------------------------------------------------
-    # Only seed admin in the main process, not in the reloader subprocess
-    if os.environ.get("WERKZEUG_RUN_MAIN") == "true":
+    # Avoid duplicate seeding only in the Werkzeug reloader parent process
+    is_reloader_parent = (
+        os.environ.get("WERKZEUG_RUN_MAIN") is None
+        and os.environ.get("FLASK_RUN_FROM_CLI") == "true"
+    )
+    if not is_reloader_parent:
         with app.app_context():
             _seed_admin()
 

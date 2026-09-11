@@ -12,7 +12,8 @@ from flask import Blueprint, render_template, redirect, url_for, request, flash
 from flask_login import login_required, current_user
 import cloudinary.uploader
 
-from app.models import User, Invoice, Receipt
+import secrets
+from app.models import User, Invoice, Receipt, PasswordResetRequest
 from app.utils.decorators import admin_required
 
 admin_bp = Blueprint("admin", __name__)
@@ -107,35 +108,63 @@ def team_list():
 def document_logs():
     """Combined view of invoices and receipts with filtering."""
     doc_type = request.args.get("type", "all")
-    date_from = request.args.get("date_from", "")
-    date_to = request.args.get("date_to", "")
-    worker_filter = request.args.get("worker", "")
+    date_from = request.args.get("date_from") or request.args.get("start_date") or ""
+    date_to = request.args.get("date_to") or request.args.get("end_date") or ""
+    worker_filter = request.args.get("worker") or request.args.get("worker_id") or ""
     status = request.args.get("status", "")
-    page = int(request.args.get("page", 1))
+    try:
+        page = max(int(request.args.get("page", 1)), 1)
+    except (ValueError, TypeError):
+        page = 1
     per_page = 15
 
     # Build invoice query
     inv_query = Invoice.objects()
     if worker_filter:
-        inv_query = inv_query.filter(user_id=worker_filter)
+        try:
+            inv_query = inv_query.filter(user_id=worker_filter)
+        except Exception:
+            pass
     if status:
         inv_query = inv_query.filter(status=status)
     if date_from:
-        inv_query = inv_query.filter(date_created__gte=datetime.strptime(date_from, "%Y-%m-%d"))
+        try:
+            df = datetime.strptime(date_from, "%Y-%m-%d")
+            inv_query = inv_query.filter(date_created__gte=df)
+        except ValueError:
+            pass
     if date_to:
-        inv_query = inv_query.filter(date_created__lte=datetime.strptime(date_to, "%Y-%m-%d"))
+        try:
+            dt = datetime.strptime(date_to, "%Y-%m-%d").replace(hour=23, minute=59, second=59, microsecond=999999)
+            inv_query = inv_query.filter(date_created__lte=dt)
+        except ValueError:
+            pass
 
     # Build receipt query
     rec_query = Receipt.objects()
     if worker_filter:
-        worker_inv_ids = [
-            i.id for i in Invoice.objects(user_id=worker_filter).only('id')
-        ]
-        rec_query = rec_query.filter(invoice_id__in=worker_inv_ids)
+        try:
+            worker_inv_ids = [
+                i.id for i in Invoice.objects(user_id=worker_filter).only('id')
+            ]
+            rec_query = rec_query.filter(invoice_id__in=worker_inv_ids)
+        except Exception:
+            pass
+    if status and status == "Pending":
+        # Receipts only exist for paid invoices
+        rec_query = rec_query.filter(id__exists=False)
     if date_from:
-        rec_query = rec_query.filter(payment_date__gte=datetime.strptime(date_from, "%Y-%m-%d"))
+        try:
+            df = datetime.strptime(date_from, "%Y-%m-%d")
+            rec_query = rec_query.filter(payment_date__gte=df)
+        except ValueError:
+            pass
     if date_to:
-        rec_query = rec_query.filter(payment_date__lte=datetime.strptime(date_to, "%Y-%m-%d"))
+        try:
+            dt = datetime.strptime(date_to, "%Y-%m-%d").replace(hour=23, minute=59, second=59, microsecond=999999)
+            rec_query = rec_query.filter(payment_date__lte=dt)
+        except ValueError:
+            pass
 
     invoices = (
         list(inv_query.order_by('-date_created'))
@@ -258,28 +287,50 @@ def edit_user(user_id):
         if "image" in request.files:
             file = request.files["image"]
             if file and file.filename:
-                from flask import current_app
-                ext = file.filename.rsplit(".", 1)[-1].lower()
-                if ext in current_app.config["ALLOWED_IMAGE_EXTENSIONS"]:
-                    try:
-                        upload_result = cloudinary.uploader.upload(
-                            file,
-                            folder="opalpixel/profiles",
-                            public_id=f"user_{user_to_edit.worker_id}_{uuid.uuid4().hex[:8]}",
-                            overwrite=True,
-                            transformation=[
-                                {"width": 400, "height": 400, "crop": "fill", "gravity": "face"}
-                            ],
-                        )
-                        user_to_edit.image_path = upload_result["secure_url"]
-                    except Exception as e:
-                        flash(f"Error uploading image: {e}")
+                from app.services.storage_service import upload_profile_image
+                new_image_path, new_file_id = upload_profile_image(
+                    file_storage=file,
+                    worker_id=user_to_edit.worker_id,
+                    old_file_id=getattr(user_to_edit, "image_file_id", None),
+                )
+                if new_image_path:
+                    user_to_edit.image_path = new_image_path
+                    if new_file_id:
+                        user_to_edit.image_file_id = new_file_id
+
+        new_password = (request.form.get("password") or "").strip()
+        if new_password:
+            user_to_edit.set_password(new_password)
 
         user_to_edit.save()
         flash("User updated successfully")
         return redirect(url_for("admin.user_management"))
 
     return render_template("edit_user.html", user=current_user, edit_user=user_to_edit)
+
+
+@admin_bp.route("/delete-user/<user_id>", methods=["POST"])
+@login_required
+@admin_required
+def delete_user(user_id):
+    try:
+        user_to_delete = User.objects(id=user_id).first()
+    except Exception:
+        user_to_delete = None
+
+    if not user_to_delete:
+        flash("User not found.")
+        return redirect(url_for("admin.user_management"))
+
+    if str(user_to_delete.id) == str(current_user.id):
+        flash("You cannot delete your own account.")
+        return redirect(url_for("admin.edit_user", user_id=user_id))
+
+    user_name = user_to_delete.full_name
+    user_to_delete.delete()
+    flash(f"User {user_name} has been deleted successfully.")
+    return redirect(url_for("admin.user_management"))
+
 
 
 # --------------------------------------------------------------------------
@@ -444,4 +495,101 @@ def settings():
 @login_required
 @admin_required
 def logs():
-    return render_template("logs.html")
+    return redirect(url_for("admin.document_logs"))
+
+
+# --------------------------------------------------------------------------
+# Password Reset Request Management & 4-Digit OTP Generation
+# --------------------------------------------------------------------------
+@admin_bp.route("/password-requests")
+@login_required
+@admin_required
+def password_requests():
+    """Admin view for managing all employee password reset requests."""
+    requests_list = list(PasswordResetRequest.objects().order_by("-date_requested"))
+    return render_template("password_requests.html", user=current_user, requests=requests_list)
+
+
+@admin_bp.route("/generate-otp/<request_id>", methods=["POST"])
+@login_required
+@admin_required
+def generate_otp(request_id):
+    """Generate a 4-digit one-time code for a requested password reset."""
+    req = PasswordResetRequest.objects(id=request_id).first()
+    if not req:
+        flash("Password reset request not found.")
+        return redirect(request.referrer or url_for("admin.dashboard"))
+
+    user = User.objects(id=req.user_id).first()
+    if not user:
+        flash("Target employee account not found.")
+        return redirect(request.referrer or url_for("admin.dashboard"))
+
+    # Generate cryptographically secure 4-digit code (1000 - 9999)
+    otp_code = f"{secrets.randbelow(9000) + 1000}"
+
+    user.reset_otp = otp_code
+    user.must_reset_password = True
+    user.save()
+
+    req.otp_code = otp_code
+    req.status = "approved"
+    req.date_approved = datetime.utcnow()
+    req.save()
+
+    flash(f"One-Time Code for {user.full_name} ({user.worker_id}): [{otp_code}]. Inform the employee to use this code to sign in and set their new password.")
+    return redirect(request.referrer or url_for("admin.dashboard"))
+
+
+@admin_bp.route("/generate-user-otp/<user_id>", methods=["POST"])
+@login_required
+@admin_required
+def generate_user_otp(user_id):
+    """Directly generate a 4-digit reset code for an employee from user management."""
+    user = User.objects(id=user_id).first()
+    if not user:
+        flash("User not found.")
+        return redirect(request.referrer or url_for("admin.user_management"))
+
+    # Generate cryptographically secure 4-digit code (1000 - 9999)
+    otp_code = f"{secrets.randbelow(9000) + 1000}"
+
+    user.reset_otp = otp_code
+    user.must_reset_password = True
+    user.save()
+
+    # Create/update active request record
+    req = PasswordResetRequest(
+        user_id=user.id,
+        worker_id=user.worker_id,
+        full_name=user.full_name,
+        otp_code=otp_code,
+        status="approved",
+        date_requested=datetime.utcnow(),
+        date_approved=datetime.utcnow(),
+    )
+    req.save()
+
+    flash(f"One-Time Code generated for {user.full_name} ({user.worker_id}): [{otp_code}]. The employee can now log in with this 4-digit code.")
+    return redirect(request.referrer or url_for("admin.user_management"))
+
+
+@admin_bp.route("/cancel-otp/<request_id>", methods=["POST"])
+@login_required
+@admin_required
+def cancel_otp(request_id):
+    """Cancel or dismiss an employee's password reset request."""
+    req = PasswordResetRequest.objects(id=request_id).first()
+    if req:
+        user = User.objects(id=req.user_id).first()
+        if user and user.reset_otp == req.otp_code:
+            user.reset_otp = None
+            user.must_reset_password = False
+            user.save()
+        req.status = "cancelled"
+        req.save()
+        flash(f"Password reset request for {req.full_name} has been cancelled.")
+
+    return redirect(request.referrer or url_for("admin.dashboard"))
+
+

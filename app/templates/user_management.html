@@ -120,6 +120,13 @@
             </td>
             <td class="px-6 py-4">
               <span class="font-mono text-sm bg-neutral-100 dark:bg-white/10 dark:text-white px-2 py-1 rounded select-all">{{ user_data.user.worker_id }}</span>
+              {% if user_data.user.reset_otp %}
+              <div class="mt-1">
+                <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400 font-mono text-[10px] font-bold border border-amber-200 dark:border-amber-500/20" title="Active one-time code">
+                  <span class="material-symbols-outlined text-[12px]">key</span>{{ user_data.user.reset_otp }}
+                </span>
+              </div>
+              {% endif %}
             </td>
             <td class="px-6 py-4 text-sm dark:text-neutral-300">{{ user_data.user.position or '—' }}</td>
             <td class="px-6 py-4 text-sm text-neutral-500 dark:text-neutral-300">{{ user_data.user.location or '—' }}</td>
@@ -142,12 +149,26 @@
             </td>
             <td class="px-6 py-4">
               <div class="flex items-center gap-2">
-                <button onclick="viewUserDetails({{ user_data.user.id }}, '{{ user_data.user.full_name }}', '{{ user_data.user.worker_id }}', '{{ user_data.user.position or '' }}', '{{ user_data.user.location or '' }}', '{{ user_data.user.nationality or '' }}', '{{ user_data.user.role }}', {{ user_data.invoice_count }}, {{ user_data.revenue }})" class="size-8 rounded-lg border border-neutral-200 dark:border-white/10 flex items-center justify-center text-neutral-500 dark:text-neutral-400 hover:bg-neutral-50 hover:text-black dark:hover:bg-white/5 dark:hover:text-white transition-colors" title="View Details">
+                <button onclick="viewUserDetails('{{ user_data.user.id }}', '{{ user_data.user.full_name }}', '{{ user_data.user.worker_id }}', '{{ user_data.user.position or '' }}', '{{ user_data.user.location or '' }}', '{{ user_data.user.nationality or '' }}', '{{ user_data.user.role }}', {{ user_data.invoice_count }}, {{ user_data.revenue }})" class="size-8 rounded-lg border border-neutral-200 dark:border-white/10 flex items-center justify-center text-neutral-500 dark:text-neutral-400 hover:bg-neutral-50 hover:text-black dark:hover:bg-white/5 dark:hover:text-white transition-colors" title="View Details">
                   <span class="material-symbols-outlined text-[18px]">visibility</span>
                 </button>
+                <form action="{{ url_for('admin.generate_user_otp', user_id=user_data.user.id) }}" method="POST" onsubmit="return confirm('Generate 4-digit temporary login code for {{ user_data.user.full_name }}?');" class="inline">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                  <button type="submit" class="size-8 rounded-lg border border-neutral-200 dark:border-white/10 flex items-center justify-center text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/30 transition-colors" title="Generate 4-Digit One-Time Code">
+                    <span class="material-symbols-outlined text-[18px]">key</span>
+                  </button>
+                </form>
                 <a href="{{ url_for('admin.edit_user', user_id=user_data.user.id) }}" class="size-8 rounded-lg border border-neutral-200 dark:border-white/10 flex items-center justify-center text-neutral-500 dark:text-neutral-400 hover:bg-neutral-50 hover:text-black dark:hover:bg-white/5 dark:hover:text-white transition-colors" title="Edit">
                   <span class="material-symbols-outlined text-[18px]">edit</span>
                 </a>
+                {% if user_data.user.id != current_user.id %}
+                <form action="{{ url_for('admin.delete_user', user_id=user_data.user.id) }}" method="POST" onsubmit="return confirm('Delete user {{ user_data.user.full_name }}?');" class="inline">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                  <button type="submit" class="size-8 rounded-lg border border-neutral-200 dark:border-white/10 flex items-center justify-center text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors" title="Delete User">
+                    <span class="material-symbols-outlined text-[18px]">delete</span>
+                  </button>
+                </form>
+                {% endif %}
               </div>
             </td>
           </tr>
@@ -223,7 +244,7 @@
             <p class="font-bold text-black dark:text-white text-lg">GH₵{{ "{:,.2f}".format(user_data.revenue) }}</p>
           </div>
           <div class="flex items-center gap-2">
-            <button onclick="viewUserDetails({{ user_data.user.id }}, '{{ user_data.user.full_name }}', '{{ user_data.user.worker_id }}', '{{ user_data.user.position or '' }}', '{{ user_data.user.location or '' }}', '{{ user_data.user.nationality or '' }}', '{{ user_data.user.role }}', {{ user_data.invoice_count }}, {{ user_data.revenue }})" class="flex items-center gap-1 px-3 py-2 rounded-lg border border-neutral-200 dark:border-white/10 text-neutral-500 dark:text-neutral-400 hover:bg-neutral-50 hover:text-black dark:hover:bg-white/5 dark:hover:text-white transition-colors text-sm font-medium">
+            <button onclick="viewUserDetails('{{ user_data.user.id }}', '{{ user_data.user.full_name }}', '{{ user_data.user.worker_id }}', '{{ user_data.user.position or '' }}', '{{ user_data.user.location or '' }}', '{{ user_data.user.nationality or '' }}', '{{ user_data.user.role }}', {{ user_data.invoice_count }}, {{ user_data.revenue }})" class="flex items-center gap-1 px-3 py-2 rounded-lg border border-neutral-200 dark:border-white/10 text-neutral-500 dark:text-neutral-400 hover:bg-neutral-50 hover:text-black dark:hover:bg-white/5 dark:hover:text-white transition-colors text-sm font-medium">
               <span class="material-symbols-outlined text-[16px]">visibility</span>
               View
             </button>
@@ -231,6 +252,15 @@
               <span class="material-symbols-outlined text-[16px]">edit</span>
               Edit
             </a>
+            {% if user_data.user.id != current_user.id %}
+            <form action="{{ url_for('admin.delete_user', user_id=user_data.user.id) }}" method="POST" onsubmit="return confirm('Delete user {{ user_data.user.full_name }}?');" class="inline">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+              <button type="submit" class="flex items-center gap-1 px-3 py-2 rounded-lg border border-neutral-200 dark:border-white/10 text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors text-sm font-medium">
+                <span class="material-symbols-outlined text-[16px]">delete</span>
+                Delete
+              </button>
+            </form>
+            {% endif %}
           </div>
         </div>
       </div>
@@ -269,6 +299,7 @@
       </button>
     </div>
     <form action="{{ url_for('auth.create_worker') }}" method="POST" enctype="multipart/form-data" class="p-4 sm:p-6 space-y-4">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
       <div>
         <label class="block text-sm font-medium mb-1.5 dark:text-neutral-300">Full Name <span class="text-accent">*</span></label>
         <input type="text" name="full_name" required class="w-full px-4 py-2.5 border border-neutral-200 dark:border-white/10 rounded-lg focus:ring-2 focus:ring-accent/20 focus:border-accent bg-white dark:bg-surface-card-dark dark:text-white" placeholder="John Doe">
@@ -288,6 +319,10 @@
         </div>
       </div>
       <div>
+        <label class="block text-sm font-medium mb-1.5 dark:text-neutral-300">Password <span class="text-xs text-neutral-400">(optional)</span></label>
+        <input type="password" name="password" class="w-full px-4 py-2.5 border border-neutral-200 dark:border-white/10 rounded-lg focus:ring-2 focus:ring-accent/20 focus:border-accent bg-white dark:bg-surface-card-dark dark:text-white" placeholder="Set temporary password (optional)">
+      </div>
+      <div>
         <label class="block text-sm font-medium mb-1.5 dark:text-neutral-300">Role <span class="text-accent">*</span></label>
         <select name="role" required class="w-full px-4 py-2.5 border border-neutral-200 dark:border-white/10 rounded-lg focus:ring-2 focus:ring-accent/20 focus:border-accent bg-white dark:bg-surface-card-dark dark:text-white">
           <option value="worker">Worker</option>
@@ -296,7 +331,7 @@
       </div>
       <div>
         <label class="block text-sm font-medium mb-1.5 dark:text-neutral-300">Profile Photo</label>
-        <input type="file" name="image" accept="image/*" class="w-full px-4 py-2 border border-neutral-200 dark:border-white/10 rounded-lg focus:ring-2 focus:ring-accent/20 focus:border-accent bg-white dark:bg-surface-card-dark dark:text-white text-sm file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-neutral-100 dark:file:bg-white/10 file:text-black dark:file:text-white file:font-medium">
+        <input type="file" name="photo" accept="image/*" class="w-full px-4 py-2 border border-neutral-200 dark:border-white/10 rounded-lg focus:ring-2 focus:ring-accent/20 focus:border-accent bg-white dark:bg-surface-card-dark dark:text-white text-sm file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-neutral-100 dark:file:bg-white/10 file:text-black dark:file:text-white file:font-medium">
       </div>
       <div class="flex gap-3 pt-4">
         <button type="button" onclick="document.getElementById('workerModal').classList.add('hidden')" class="flex-1 px-4 py-2.5 border border-neutral-200 dark:border-white/10 rounded-lg font-medium hover:bg-neutral-50 dark:hover:bg-white/5 dark:text-neutral-300 transition-colors">Cancel</button>

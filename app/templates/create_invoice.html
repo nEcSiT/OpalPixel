@@ -53,10 +53,16 @@
             <h2 class="text-xl font-extrabold tracking-tight dark:text-white">OpalPixel</h2>
         </div>
         <nav class="hidden md:flex items-center gap-6">
+            {% if current_user.role == 'admin' %}
             <a class="text-sm font-semibold text-neutral-500 dark:text-neutral-400 hover:text-black dark:hover:text-white transition-colors" href="{{ url_for('admin.dashboard') }}">Dashboard</a>
             <a class="text-sm font-semibold text-accent underline underline-offset-8" href="{{ url_for('admin.invoices_list') }}">Invoices</a>
             <a class="text-sm font-semibold text-neutral-500 dark:text-neutral-400 hover:text-black dark:hover:text-white transition-colors" href="{{ url_for('admin.team_list') }}">Clients</a>
             <a class="text-sm font-semibold text-neutral-500 dark:text-neutral-400 hover:text-black dark:hover:text-white transition-colors" href="{{ url_for('admin.receipts_list') }}">Reports</a>
+            {% else %}
+            <a class="text-sm font-semibold text-neutral-500 dark:text-neutral-400 hover:text-black dark:hover:text-white transition-colors" href="{{ url_for('worker.dashboard') }}">Dashboard</a>
+            <a class="text-sm font-semibold text-accent underline underline-offset-8" href="{{ url_for('worker.my_invoices') }}">My Invoices</a>
+            <a class="text-sm font-semibold text-neutral-500 dark:text-neutral-400 hover:text-black dark:hover:text-white transition-colors" href="{{ url_for('worker.my_receipts') }}">My Receipts</a>
+            {% endif %}
         </nav>
     </div>
     <div class="flex items-center gap-4">
@@ -78,10 +84,11 @@
 
 <main class="max-w-[1440px] mx-auto px-6 py-8">
 <form id="invoiceForm" action="{{ url_for('invoices.create') }}" method="POST">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
 
 <!-- Breadcrumbs -->
 <div class="flex items-center gap-2 text-sm text-neutral-500 mb-6">
-    <a class="hover:text-black dark:text-neutral-400 dark:hover:text-white transition-colors" href="{{ url_for('admin.invoices_list') }}">Invoices</a>
+    <a class="hover:text-black dark:text-neutral-400 dark:hover:text-white transition-colors" href="{{ url_for('admin.invoices_list') if current_user.role == 'admin' else url_for('worker.my_invoices') }}">Invoices</a>
     <span class="material-symbols-outlined text-xs">chevron_right</span>
     <span class="text-accent font-medium">Create New Invoice</span>
 </div>
@@ -219,7 +226,7 @@
         <img src="{{ url_for('static', filename='uploads/Logo opalpixel_1.png') }}" alt="OpalPixel logo" class="h-16 w-auto object-contain"/>
         <div class="text-xs text-neutral-500 leading-relaxed">
             <p class="font-semibold uppercase tracking-tight text-[10px] text-neutral-400 mb-1">Payment Details</p>
-            <p class="text-[10px]">Bank: UBA ACC. 00788320001572<br/>Account Name: Nicholas Dornyo &amp; Lyzibond Adu-Gyamfi<br/>Mobile Money: 0508748992 (Nicholas Dornyo)</p>
+            <p class="text-[10px]">Bank: {{ company.bank_name }} ACC. {{ company.account_number }}<br/>Account Name: {{ company.account_name }}<br/>Mobile Money: {{ company.momo_number }} ({{ company.momo_name }})</p>
         </div>
     </div>
     <div class="text-right">
@@ -292,15 +299,15 @@
 <div class="mt-auto pt-4 border-t border-neutral-100 space-y-1">
     <div class="flex items-center gap-2 text-[10px] text-neutral-500">
         <span class="material-symbols-outlined text-neutral-400" style="font-size:14px">location_on</span>
-        <span>OpalPixel • 4 Sapele Loop, Accra, Ghana</span>
+        <span>{{ company.name }} • {{ company.address }}</span>
     </div>
     <div class="flex items-center gap-2 text-[10px] text-neutral-500">
         <span class="material-symbols-outlined text-neutral-400" style="font-size:14px">call</span>
-        <span>0508748992 / 0597213211</span>
+        <span>{{ company.phones }}</span>
     </div>
     <div class="flex items-center gap-2 text-[10px] text-neutral-500">
         <span class="material-symbols-outlined text-neutral-400" style="font-size:14px">mail</span>
-        <span>opalpixel.gh@gmail.com</span>
+        <span>{{ company.email }}</span>
     </div>
 </div>
 

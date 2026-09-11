@@ -62,9 +62,20 @@
                 <img src="{{ url_for('static', filename='uploads/Logo opalpixel_1.png') }}" alt="OpalPixel" class="h-8 w-8 object-contain dark:brightness-0 dark:invert"/>
                 <span class="text-xl font-bold">OpalPixel</span>
             </div>
-            <button id="theme-toggle" class="p-2 rounded-lg hover:bg-neutral-100 dark:hover:bg-white/10 transition-colors">
-                <span class="material-symbols-outlined text-neutral-900 dark:text-white" id="theme-icon">light_mode</span>
-            </button>
+            <div class="flex items-center gap-4">
+                {% if current_user.is_authenticated %}
+                <a href="{{ url_for('admin.dashboard' if current_user.role == 'admin' else 'worker.dashboard') }}" class="px-4 py-2 text-sm font-semibold bg-accent hover:bg-accent-dark text-white rounded-lg transition-colors neon-glow">
+                    Dashboard
+                </a>
+                {% else %}
+                <a href="{{ url_for('auth.login') }}" class="px-4 py-2 text-sm font-semibold bg-accent hover:bg-accent-dark text-white rounded-lg transition-colors neon-glow">
+                    Sign In
+                </a>
+                {% endif %}
+                <button id="theme-toggle" class="p-2 rounded-lg hover:bg-neutral-100 dark:hover:bg-white/10 transition-colors">
+                    <span class="material-symbols-outlined text-neutral-900 dark:text-white" id="theme-icon">light_mode</span>
+                </button>
+            </div>
         </div>
     </nav>
 
@@ -79,10 +90,23 @@
                 Streamline Your
                 <span class="gradient-text block mt-2">Invoice Workflow</span>
             </h1>
-            <p class="text-xl text-neutral-600 dark:text-neutral-400 max-w-2xl mx-auto mb-12">
+            <p class="text-xl text-neutral-600 dark:text-neutral-400 max-w-2xl mx-auto mb-10">
                 OpalPixel is a modern, intuitive invoice management system designed to make billing effortless. 
                 Create, manage, and track invoices with ease.
             </p>
+            <div class="flex items-center justify-center gap-4">
+                {% if current_user.is_authenticated %}
+                <a href="{{ url_for('admin.dashboard' if current_user.role == 'admin' else 'worker.dashboard') }}" class="px-8 py-3.5 text-base font-bold bg-accent hover:bg-accent-dark text-white rounded-xl transition-all neon-glow inline-flex items-center gap-2">
+                    <span>Access Dashboard</span>
+                    <span class="material-symbols-outlined text-lg">arrow_forward</span>
+                </a>
+                {% else %}
+                <a href="{{ url_for('auth.login') }}" class="px-8 py-3.5 text-base font-bold bg-accent hover:bg-accent-dark text-white rounded-xl transition-all neon-glow inline-flex items-center gap-2">
+                    <span>Sign In to Portal</span>
+                    <span class="material-symbols-outlined text-lg">arrow_forward</span>
+                </a>
+                {% endif %}
+            </div>
         </div>
     </section>
 

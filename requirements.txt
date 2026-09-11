@@ -1,8 +1,13 @@
 flask
 flask-login
+flask-wtf
 mongoengine
 gunicorn
 python-dotenv
 werkzeug
 cloudinary
 itsdangerous
+pytest
+mongomock
+appwrite
+

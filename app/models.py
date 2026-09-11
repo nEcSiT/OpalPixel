@@ -26,9 +26,23 @@ class User(UserMixin, me.Document):
     nationality = me.StringField(max_length=80)
     location = me.StringField(max_length=150)
     address = me.StringField(max_length=255)
-    image_path = me.StringField(max_length=255)
+    image_path = me.StringField(max_length=512)
+    image_file_id = me.StringField(max_length=100)
     role = me.StringField(default="worker", required=True, max_length=20)
     password_hash = me.StringField(max_length=256)
+    reset_otp = me.StringField(max_length=10)
+    must_reset_password = me.BooleanField(default=False)
+    date_created = me.DateTimeField(default=datetime.utcnow)
+
+    @property
+    def invoices(self):
+        """Invoices created by this user."""
+        return Invoice.objects(user_id=self.id)
+
+    @property
+    def created_at(self):
+        """Alias for date_created."""
+        return self.date_created
 
     # -- Authentication helpers ------------------------------------------------
 
@@ -106,5 +120,42 @@ class Receipt(me.Document):
     amount_paid = me.FloatField(required=True)
     receipt_number = me.StringField(unique=True, required=True, max_length=50)
 
+    @property
+    def invoice(self):
+        """Resolve invoice_id to the Invoice document."""
+        if self.invoice_id:
+            return Invoice.objects(id=self.invoice_id).first()
+        return None
+
     def __repr__(self) -> str:
         return f"<Receipt {self.receipt_number}>"
+
+
+# ---------------------------------------------------------------------------
+# PasswordResetRequest
+# ---------------------------------------------------------------------------
+class PasswordResetRequest(me.Document):
+    """Employee password reset request for system admin action."""
+
+    meta = {
+        "collection": "password_resets",
+        "indexes": ["worker_id", "status", "-date_requested"],
+    }
+
+    user_id = me.ObjectIdField(required=True)
+    worker_id = me.StringField(required=True, max_length=50)
+    full_name = me.StringField(required=True, max_length=100)
+    otp_code = me.StringField(max_length=10)
+    status = me.StringField(default="pending", max_length=20)  # pending, approved, used, cancelled
+    date_requested = me.DateTimeField(default=datetime.utcnow)
+    date_approved = me.DateTimeField()
+    date_used = me.DateTimeField()
+
+    @property
+    def user(self):
+        """Resolve user_id to User document."""
+        return User.objects(id=self.user_id).first()
+
+    def __repr__(self) -> str:
+        return f"<PasswordResetRequest {self.worker_id} ({self.status})>"
+

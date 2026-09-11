@@ -1,4 +1,4 @@
-{% extends "base_admin.html" %}
+{% extends "base_admin.html" if current_user.role == "admin" else "base_worker.html" %}
 
 {% block content %}
 <style>
@@ -23,10 +23,17 @@
       {% if invoice.status == 'Pending' %}
         <a href="{{ url_for('invoices.edit', invoice_id=invoice.id) }}" class="border border-accent text-accent hover:bg-accent/5 dark:border-accent/50 dark:text-accent-light px-4 py-2 rounded-lg font-bold transition-colors">Edit</a>
         <form action="{{ url_for('invoices.pay', invoice_id=invoice.id) }}" method="POST">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
           <button class="bg-accent text-white neon-glow hover:bg-accent-dark px-4 py-2 rounded-lg font-bold">Mark Paid</button>
         </form>
       {% else %}
         <a href="{{ url_for('invoices.view_receipt', invoice_id=invoice.id) }}" class="bg-neutral-100 dark:bg-white/10 text-black dark:text-white px-4 py-2 rounded-lg font-bold">View Receipt</a>
+      {% endif %}
+      {% if current_user.role == 'admin' or (invoice.status != 'Paid' and invoice.user_id == current_user.id) %}
+      <form action="{{ url_for('invoices.delete', invoice_id=invoice.id) }}" method="POST" onsubmit="return confirm('Are you sure you want to delete this invoice? This cannot be undone.');" class="inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+        <button class="border border-red-500 text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 px-3 py-2 rounded-lg font-bold transition-colors" title="Delete Invoice">Delete</button>
+      </form>
       {% endif %}
       <button id="downloadInvoice" class="border border-neutral-200 dark:border-white/10 text-neutral-500 dark:text-neutral-400 dark:hover:bg-white/5 px-3 py-2 rounded-lg font-bold">Download</button>
       <button onclick="window.print()" class="border border-neutral-200 dark:border-white/10 text-neutral-500 dark:text-neutral-400 dark:hover:bg-white/5 px-3 py-2 rounded-lg font-bold">Print</button>
@@ -39,7 +46,7 @@
         <img src="{{ url_for('static', filename='uploads/Logo opalpixel_1.png') }}" alt="OpalPixel logo" class="h-16 w-auto object-contain">
         <div class="text-xs text-slate-900 leading-relaxed">
           <p class="font-semibold uppercase tracking-tight text-[10px] text-slate-800 mb-1">Payment Details</p>
-          <p class="text-[10px]">Bank: UBA ACC. 00788320001572<br/>Account Name: Nicholas Dornyo &amp; Lyzibond Adu-Gyamfi<br/>Mobile Money: 0508748992 (Nicholas Dornyo)</p>
+          <p class="text-[10px]">Bank: {{ company.bank_name }} ACC. {{ company.account_number }}<br/>Account Name: {{ company.account_name }}<br/>Mobile Money: {{ company.momo_number }} ({{ company.momo_name }})</p>
         </div>
       </div>
       <div class="text-right">
@@ -112,7 +119,7 @@
       </div>
       <div class="flex justify-between w-48 border-t border-slate-200 pt-2 mt-1">
         <span class="text-slate-800 font-bold">Total</span>
-        <span class="text-lg font-black text-black">GH₵{{ '%.2f'|format(invoice.amount) }}
+        <span class="text-lg font-black text-black">GH₵{{ '%.2f'|format(invoice.amount) }}</span>
       </div>
     </div>
 
@@ -121,24 +128,22 @@
       <div class="space-y-1">
         <div class="flex items-center gap-2 text-[10px] text-slate-900">
           <span class="material-symbols-outlined text-slate-800" style="font-size:14px">location_on</span>
-          <span>OpalPixel • 4 Sapele Loop, Accra, Ghana</span>
+          <span>{{ company.name }} • {{ company.address }}</span>
         </div>
         <div class="flex items-center gap-2 text-[10px] text-slate-900">
           <span class="material-symbols-outlined text-slate-800" style="font-size:14px">call</span>
-          <span>0508748992 / 0597213211</span>
+          <span>{{ company.phones }}</span>
         </div>
         <div class="flex items-center gap-2 text-[10px] text-slate-900">
           <span class="material-symbols-outlined text-slate-800" style="font-size:14px">mail</span>
-          <span>opalpixel.gh@gmail.com</span>
+          <span>{{ company.email }}</span>
         </div>
       </div>
       <div class="text-[9px] text-slate-800 leading-relaxed">
         <p class="font-semibold text-slate-900 uppercase mb-1">Terms & Conditions</p>
-        <p>1. 70% upfront payment required to commence work.</p>
-        <p>2. 30% balance due before final delivery.</p>
-        <p>3. All payments are non-refundable.</p>
-        <p>4. Late payments attract a 10% fee.</p>
-        <p>5. Work and final files may be withheld until full payment is received.</p>
+        {% for term in company.terms %}
+        <p>{{ loop.index }}. {{ term }}</p>
+        {% endfor %}
       </div>
     </div>
   </div>

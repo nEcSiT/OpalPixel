@@ -63,7 +63,12 @@
               {% if invoice.status != 'Paid' %}
                 <a href="{{ url_for('invoices.edit', invoice_id=invoice.id) }}" class="text-accent dark:text-accent-light font-bold text-xs border border-accent/30 dark:border-accent/50 px-2 py-1 rounded hover:bg-accent/5">EDIT</a>
                 <form action="{{ url_for('invoices.pay', invoice_id=invoice.id) }}" method="POST" style="display:inline;">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
                   <button type="submit" class="text-white bg-accent font-bold text-xs px-2 py-1 rounded hover:bg-accent-dark">PAY</button>
+                </form>
+                <form action="{{ url_for('invoices.delete', invoice_id=invoice.id) }}" method="POST" onsubmit="return confirm('Delete this invoice?');" style="display:inline;">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                  <button type="submit" class="text-red-500 hover:text-red-700 font-bold text-xs border border-red-300 dark:border-red-800 px-2 py-1 rounded hover:bg-red-50 dark:hover:bg-red-950/30">DEL</button>
                 </form>
               {% else %}
                 <a href="{{ url_for('invoices.view_receipt', invoice_id=invoice.id) }}" class="text-accent dark:text-accent-light font-bold text-xs border border-accent/30 dark:border-accent/50 px-2 py-1 rounded hover:bg-accent/5">RECEIPT</a>

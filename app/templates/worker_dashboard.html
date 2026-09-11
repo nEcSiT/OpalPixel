@@ -129,6 +129,7 @@
               <a href="{{ url_for('invoices.view', invoice_id=invoice.id) }}" class="text-accent dark:text-accent-light font-bold text-xs border border-accent/30 dark:border-accent/50 px-2 py-1 rounded hover:bg-accent/5">VIEW</a>
               {% if invoice.status != 'Paid' %}
                 <form action="{{ url_for('invoices.pay', invoice_id=invoice.id) }}" method="POST" style="display:inline;">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
                   <button type="submit" class="text-white bg-accent font-bold text-xs px-2 py-1 rounded hover:bg-accent-dark">PAY</button>
                 </form>
               {% else %}

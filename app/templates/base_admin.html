@@ -96,6 +96,14 @@
       <a class="nav-link flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13px] font-medium transition-all {{ 'nav-active bg-accent/8 dark:bg-accent/10 text-accent dark:text-accent-light font-semibold' if request.endpoint == 'admin.user_management' else 'text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-white/5 hover:text-neutral-900 dark:hover:text-white' }}" href="{{ url_for('admin.user_management') }}">
         <span class="material-symbols-outlined text-[20px]">group</span><span class="nav-label">User Management</span>
       </a>
+      <a class="nav-link flex items-center justify-between px-3 py-2.5 rounded-lg text-[13px] font-medium transition-all {{ 'nav-active bg-accent/8 dark:bg-accent/10 text-accent dark:text-accent-light font-semibold' if request.endpoint == 'admin.password_requests' else 'text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-white/5 hover:text-neutral-900 dark:hover:text-white' }}" href="{{ url_for('admin.password_requests') }}">
+        <div class="flex items-center gap-3">
+          <span class="material-symbols-outlined text-[20px]">lock_reset</span><span class="nav-label">Password Resets</span>
+        </div>
+        {% if pending_reset_count and pending_reset_count > 0 %}
+        <span class="px-2 py-0.5 text-[10px] font-bold rounded-full bg-red-500 text-white shrink-0 shadow-sm animate-pulse">{{ pending_reset_count }}</span>
+        {% endif %}
+      </a>
       <a class="nav-link flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13px] font-medium transition-all {{ 'nav-active bg-accent/8 dark:bg-accent/10 text-accent dark:text-accent-light font-semibold' if request.endpoint == 'admin.invoices_list' else 'text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-white/5 hover:text-neutral-900 dark:hover:text-white' }}" href="{{ url_for('admin.invoices_list') }}">
         <span class="material-symbols-outlined text-[20px]">receipt_long</span><span class="nav-label">Invoices</span>
       </a>
@@ -158,12 +166,23 @@
     <div class="bg-white dark:bg-surface-card-dark p-8 rounded-2xl shadow-2xl w-full max-w-md max-h-[90vh] overflow-y-auto border border-neutral-200 dark:border-white/10">
       <h2 class="text-xl font-bold mb-4 dark:text-white">Sign New Worker</h2>
       <form action="{{ url_for('auth.create_worker') }}" method="POST" class="space-y-4" enctype="multipart/form-data">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
         <div><label class="block text-sm font-semibold mb-1.5 text-neutral-700 dark:text-neutral-300">Full Name</label><input name="full_name" type="text" class="w-full px-3 py-2.5 border border-neutral-200 dark:border-white/10 rounded-lg focus:ring-2 focus:ring-accent/20 focus:border-accent text-sm bg-white dark:bg-white/5 dark:text-white" required></div>
-        <div><label class="block text-sm font-semibold mb-1.5 text-neutral-700 dark:text-neutral-300">Position</label><input name="position" type="text" class="w-full px-3 py-2.5 border border-neutral-200 dark:border-white/10 rounded-lg focus:ring-2 focus:ring-accent/20 focus:border-accent text-sm bg-white dark:bg-white/5 dark:text-white" required></div>
+        <div class="grid grid-cols-2 gap-4">
+          <div><label class="block text-sm font-semibold mb-1.5 text-neutral-700 dark:text-neutral-300">Position</label><input name="position" type="text" class="w-full px-3 py-2.5 border border-neutral-200 dark:border-white/10 rounded-lg focus:ring-2 focus:ring-accent/20 focus:border-accent text-sm bg-white dark:bg-white/5 dark:text-white" required></div>
+          <div>
+            <label class="block text-sm font-semibold mb-1.5 text-neutral-700 dark:text-neutral-300">Role</label>
+            <select name="role" class="w-full px-3 py-2.5 border border-neutral-200 dark:border-white/10 rounded-lg focus:ring-2 focus:ring-accent/20 focus:border-accent text-sm bg-white dark:bg-white/5 dark:text-white">
+              <option value="worker">Worker</option>
+              <option value="admin">Admin</option>
+            </select>
+          </div>
+        </div>
         <div class="grid grid-cols-2 gap-4">
           <div><label class="block text-sm font-semibold mb-1.5 text-neutral-700 dark:text-neutral-300">Location</label><input name="location" type="text" class="w-full px-3 py-2.5 border border-neutral-200 dark:border-white/10 rounded-lg focus:ring-2 focus:ring-accent/20 focus:border-accent text-sm bg-white dark:bg-white/5 dark:text-white" placeholder="City"></div>
           <div><label class="block text-sm font-semibold mb-1.5 text-neutral-700 dark:text-neutral-300">Nationality</label><input name="nationality" type="text" class="w-full px-3 py-2.5 border border-neutral-200 dark:border-white/10 rounded-lg focus:ring-2 focus:ring-accent/20 focus:border-accent text-sm bg-white dark:bg-white/5 dark:text-white" placeholder="Country"></div>
         </div>
+        <div><label class="block text-sm font-semibold mb-1.5 text-neutral-700 dark:text-neutral-300">Password</label><input name="password" type="password" class="w-full px-3 py-2.5 border border-neutral-200 dark:border-white/10 rounded-lg focus:ring-2 focus:ring-accent/20 focus:border-accent text-sm bg-white dark:bg-white/5 dark:text-white" placeholder="Set password (optional)"></div>
         <div><label class="block text-sm font-semibold mb-1.5 text-neutral-700 dark:text-neutral-300">Address</label><textarea name="address" class="w-full px-3 py-2.5 border border-neutral-200 dark:border-white/10 rounded-lg focus:ring-2 focus:ring-accent/20 focus:border-accent text-sm bg-white dark:bg-white/5 dark:text-white" rows="2"></textarea></div>
         <div><label class="block text-sm font-semibold mb-1.5 text-neutral-700 dark:text-neutral-300">Photo</label><input name="photo" type="file" accept="image/*" class="w-full text-sm file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-accent/10 file:text-accent file:font-medium dark:text-neutral-400"></div>
         <div class="flex justify-end gap-2 pt-2">
@@ -190,10 +209,49 @@
           <span class="material-symbols-outlined text-xl dark:hidden">dark_mode</span>
           <span class="material-symbols-outlined text-xl hidden dark:block">light_mode</span>
         </button>
-        <button class="size-9 rounded-lg flex items-center justify-center text-neutral-500 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-white/5 relative transition-colors">
-          <span class="material-symbols-outlined text-xl">notifications</span>
-          <span class="absolute top-1.5 right-1.5 size-2 bg-accent rounded-full ring-2 ring-white dark:ring-surface-dark"></span>
-        </button>
+        <div class="relative group">
+          <button class="size-9 rounded-lg flex items-center justify-center text-neutral-500 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-white/5 relative transition-colors" title="Notifications">
+            <span class="material-symbols-outlined text-xl">notifications</span>
+            {% if pending_reset_count and pending_reset_count > 0 %}
+            <span class="absolute top-1.5 right-1.5 size-2.5 bg-red-500 rounded-full ring-2 ring-white dark:ring-surface-dark animate-pulse"></span>
+            {% endif %}
+          </button>
+          <div class="hidden group-hover:block absolute right-0 top-full mt-2 w-80 bg-white dark:bg-surface-card-dark rounded-2xl shadow-xl border border-neutral-200 dark:border-white/10 z-50 overflow-hidden">
+            <div class="p-3.5 border-b border-neutral-100 dark:border-white/5 flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <span class="material-symbols-outlined text-accent text-lg">notifications_active</span>
+                <p class="font-bold text-xs text-neutral-900 dark:text-white uppercase tracking-wider">Notifications</p>
+              </div>
+              {% if pending_reset_count and pending_reset_count > 0 %}
+              <span class="px-2 py-0.5 text-[10px] font-bold rounded-full bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/20">{{ pending_reset_count }} Pending</span>
+              {% endif %}
+            </div>
+            <div class="max-h-64 overflow-y-auto divide-y divide-neutral-100 dark:divide-white/5">
+              {% if pending_resets %}
+                {% for r in pending_resets %}
+                <a href="{{ url_for('admin.password_requests') }}" class="block p-3 hover:bg-neutral-50 dark:hover:bg-white/5 transition-colors">
+                  <div class="flex items-start gap-2.5">
+                    <span class="material-symbols-outlined text-amber-500 text-lg mt-0.5">lock_reset</span>
+                    <div class="flex-1 min-w-0">
+                      <p class="text-xs font-semibold text-neutral-900 dark:text-white truncate">{{ r.full_name }}</p>
+                      <p class="text-[11px] text-neutral-500 dark:text-neutral-400">Requested 4-digit password reset</p>
+                      <span class="text-[10px] font-mono text-accent font-medium">{{ r.worker_id }}</span>
+                    </div>
+                  </div>
+                </a>
+                {% endfor %}
+              {% else %}
+                <div class="p-6 text-center text-xs text-neutral-400">
+                  <span class="material-symbols-outlined text-2xl block mb-1 opacity-40">notifications_none</span>
+                  No unread notifications
+                </div>
+              {% endif %}
+            </div>
+            <a href="{{ url_for('admin.password_requests') }}" class="block py-2.5 px-3 bg-neutral-50 dark:bg-white/5 hover:bg-neutral-100 dark:hover:bg-white/10 text-center text-xs font-semibold text-accent dark:text-accent-light transition-colors border-t border-neutral-100 dark:border-white/5">
+              View All Password Requests &rarr;
+            </a>
+          </div>
+        </div>
         <div class="h-7 w-px bg-neutral-200 dark:bg-white/10 mx-1 hidden sm:block"></div>
         <div class="flex items-center gap-3">
           <div class="text-right hidden sm:block">

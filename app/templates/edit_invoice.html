@@ -1,4 +1,4 @@
-{% extends "base_admin.html" %}
+{% extends "base_admin.html" if current_user.role == "admin" else "base_worker.html" %}
 
 {% block content %}
 <style>
@@ -11,9 +11,10 @@
 </style>
 
 <form id="invoiceForm" action="{{ url_for('invoices.edit', invoice_id=invoice.id) }}" method="POST">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
 <!-- Breadcrumbs -->
 <div class="flex items-center gap-2 text-sm text-slate-500 dark:text-neutral-400 mb-6">
-    <a class="hover:text-black dark:hover:text-white transition-colors" href="{{ url_for('admin.invoices_list') }}">Invoices</a>
+    <a class="hover:text-black dark:hover:text-white transition-colors" href="{{ url_for('admin.invoices_list') if current_user.role == 'admin' else url_for('worker.my_invoices') }}">Invoices</a>
     <span class="material-symbols-outlined text-xs">chevron_right</span>
     <a class="hover:text-black dark:hover:text-white transition-colors" href="{{ url_for('invoices.view', invoice_id=invoice.id) }}">{{ invoice.invoice_number }}</a>
     <span class="material-symbols-outlined text-xs">chevron_right</span>
@@ -155,7 +156,7 @@
                         <img src="{{ url_for('static', filename='uploads/Logo opalpixel_1.png') }}" alt="OpalPixel logo" class="h-16 w-auto object-contain">
                         <div class="text-xs text-slate-500 leading-relaxed">
                             <p class="font-semibold uppercase tracking-tight text-[10px] text-slate-400 mb-1">Payment Details</p>
-                            <p class="text-[10px]">Bank: UBA ACC. 00788320001572<br>Account Name: Nicholas Dornyo &amp; Lyzibond Adu-Gyamfi<br>Mobile Money: 0508748992 (Nicholas Dornyo)</p>
+                            <p class="text-[10px]">Bank: {{ company.bank_name }} ACC. {{ company.account_number }}<br>Account Name: {{ company.account_name }}<br>Mobile Money: {{ company.momo_number }} ({{ company.momo_name }})</p>
                         </div>
                     </div>
                     <div class="text-right">
@@ -236,15 +237,15 @@
                 <div class="mt-auto pt-4 border-t border-slate-100 space-y-1">
                     <div class="flex items-center gap-2 text-[10px] text-slate-500">
                         <span class="material-symbols-outlined text-slate-400" style="font-size:14px">location_on</span>
-                        <span>OpalPixel • 4 Sapele Loop, Accra, Ghana</span>
+                        <span>{{ company.name }} • {{ company.address }}</span>
                     </div>
                     <div class="flex items-center gap-2 text-[10px] text-slate-500">
                         <span class="material-symbols-outlined text-slate-400" style="font-size:14px">call</span>
-                        <span>0508748992 / 0597213211</span>
+                        <span>{{ company.phones }}</span>
                     </div>
                     <div class="flex items-center gap-2 text-[10px] text-slate-500">
                         <span class="material-symbols-outlined text-slate-400" style="font-size:14px">mail</span>
-                        <span>opalpixel.gh@gmail.com</span>
+                        <span>{{ company.email }}</span>
                     </div>
                 </div>
             </div>
