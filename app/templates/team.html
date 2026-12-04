@@ -19,7 +19,7 @@
       <div class="text-sm font-medium text-ink-900 dark:text-white mt-0.5">
         Worker ID: <strong class="font-mono">{{ last_issued_code.worker_id }}</strong> ·
         One-time code: <strong class="font-mono text-lg tracking-widest">{{ last_issued_code.code }}</strong>
-        <span class="text-xs text-ink-500 ml-1">(expires in 48 hours)</span>
+        <span class="text-xs text-ink-500 ml-1">(expires in {{ last_issued_code.ttl_label or ('5 minutes' if last_issued_code.kind == 'reset' else '48 hours') }})</span>
       </div>
     </div>
     <button type="button" onclick="navigator.clipboard && navigator.clipboard.writeText('Worker ID: {{ last_issued_code.worker_id }} | Code: {{ last_issued_code.code }}')" class="btn-secondary !min-h-[34px] text-xs">
@@ -134,16 +134,29 @@
             <td class="px-4 py-3 font-medium">{{ req.full_name or '—' }}</td>
             <td class="px-4 py-3 font-mono text-xs">{{ req.worker_id }}</td>
             <td class="px-4 py-3 text-xs text-ink-500">{{ req.date_requested.strftime('%d %b %Y %H:%M') if req.date_requested else '' }}</td>
-            <td class="px-4 py-3 text-xs capitalize">{{ req.status }}</td>
+            <td class="px-4 py-3 text-xs capitalize">
+              {% if req.status == 'approved' %}
+              <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#DDF5E6] text-[#0E7A3E]">Code active</span>
+              {% else %}
+              {{ req.status }}
+              {% endif %}
+            </td>
             <td class="px-4 py-3 text-right whitespace-nowrap space-x-1">
               <form method="POST" action="{{ url_for('admin.generate_otp', request_id=req.id) }}" class="inline">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
-                <button type="submit" class="btn-primary !min-h-[32px] !px-3 text-xs">Issue 6-digit code</button>
+                <button type="submit" class="btn-primary !min-h-[32px] !px-3 text-xs">{{ 'Re-issue code' if req.status == 'approved' else 'Issue 6-digit code' }}</button>
               </form>
+              {% if req.status == 'approved' %}
+              <form method="POST" action="{{ url_for('admin.cancel_otp', request_id=req.id) }}" onsubmit="return confirm('Revoke this active reset code? The worker will no longer be able to use it.');" class="inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                <button type="submit" class="btn-ghost !min-h-[32px] !px-2 text-xs text-[#B42318]">Revoke code</button>
+              </form>
+              {% else %}
               <form method="POST" action="{{ url_for('admin.cancel_otp', request_id=req.id) }}" class="inline">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
                 <button type="submit" class="btn-ghost !min-h-[32px] !px-2 text-xs text-[#B42318]">Dismiss</button>
               </form>
+              {% endif %}
             </td>
           </tr>
           {% endfor %}

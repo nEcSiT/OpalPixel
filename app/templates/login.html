@@ -95,7 +95,7 @@
 
             <div class="mt-5 flex items-center justify-between text-xs font-medium">
                 <a href="{{ url_for('auth.activate') }}" class="text-opal-600 dark:text-opal-500 hover:underline">
-                    First time here? Activate account
+                    Activate or reset with code
                 </a>
                 <button type="button" onclick="openResetModal()" class="text-opal-600 dark:text-opal-500 hover:underline">
                     Forgot password?
@@ -114,7 +114,7 @@
                 </button>
             </div>
             <p class="text-xs text-ink-500 dark:text-[#9A9EA8] mb-4">
-                Enter your Worker ID. Your admin will issue a 6-digit one-time activation code.
+                Enter your Worker ID. Your admin will issue a 6-digit one-time reset code (valid for 5 minutes). Once you receive it, click <strong>Activate or reset with code</strong> to set a new password.
             </p>
             <form action="{{ url_for('auth.request_password_reset') }}" method="POST" class="space-y-4">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>

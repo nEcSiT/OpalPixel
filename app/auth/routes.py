@@ -4,6 +4,7 @@ password reset requests, and worker invitation.
 """
 
 from datetime import timedelta
+import re
 import secrets
 
 from flask import (
@@ -127,6 +128,12 @@ def login():
 # --------------------------------------------------------------------------
 # Two-Step Account Activation (/activate -> /activate/password)
 # --------------------------------------------------------------------------
+@auth_bp.route("/reset-code", methods=["GET"])
+def reset_code_redirect():
+    """Convenience alias directing workers to the one-time code entry form."""
+    return redirect(url_for("auth.activate"))
+
+
 @auth_bp.route("/activate", methods=["GET", "POST"])
 @limiter.limit(
     "15 per 15 minutes",
@@ -141,33 +148,35 @@ def activate():
         )
 
     if request.method == "POST":
-        worker_id = (request.form.get("worker_id") or "").strip().upper()
-        code = (request.form.get("code") or "").strip()
+        worker_id = re.sub(r"\s+", "", request.form.get("worker_id") or "").upper()
+        code = re.sub(r"[\s-]+", "", request.form.get("code") or "")
 
         if not worker_id or not code:
             g.activation_failed = True
-            flash("Worker ID and 6-digit activation code are required.", "error")
+            flash("Worker ID and 6-digit one-time code are required.", "error")
             return render_template("activate_account.html")
 
         user = User.objects(worker_id=worker_id).first()
         if not user or user.status == "deactivated" or not user.activation_code_hash:
             check_password_hash(_DUMMY_PASSWORD_HASH, code)
             g.activation_failed = True
-            flash("Invalid or expired activation code. Ask your admin for a new one.", "error")
+            flash("Invalid or expired code. Ask your admin for a new one.", "error")
             return render_template("activate_account.html")
 
+        now = utcnow_aware()
         expires_at = ensure_aware(user.activation_expires_at)
-        if not expires_at or expires_at < utcnow_aware():
+        if not expires_at or expires_at < now:
             user.clear_activation_code()
             user.save()
+            PasswordResetRequest.objects(user_id=user.id, status="approved").delete()
             g.activation_failed = True
-            flash("This activation code has expired. Ask your admin for a new one.", "error")
+            flash("This code has expired. Ask your admin for a new one.", "error")
             return render_template("activate_account.html")
 
         max_attempts = current_app.config.get("ACTIVATION_MAX_ATTEMPTS", 5)
         if (user.activation_attempts or 0) >= max_attempts:
             g.activation_failed = True
-            flash("Too many incorrect attempts. Ask your admin for a new activation code.", "error")
+            flash("Too many incorrect attempts. Ask your admin for a new code.", "error")
             return render_template("activate_account.html")
 
         if not user.check_activation_code(code):
@@ -175,10 +184,16 @@ def activate():
             user.save()
             g.activation_failed = True
             if user.activation_attempts >= max_attempts:
-                flash("Too many incorrect attempts. Ask your admin for a new activation code.", "error")
+                flash("Too many incorrect attempts. Ask your admin for a new code.", "error")
             else:
-                flash("Invalid or expired activation code. Ask your admin for a new one.", "error")
+                flash("Invalid or expired code. Ask your admin for a new one.", "error")
             return render_template("activate_account.html")
+
+        # Code verified within its TTL; open a Step 2 grace window so finishing
+        # password setup does not fail if the 5-minute entry window ticks past.
+        max_age = current_app.config.get("ACTIVATION_TOKEN_MAX_AGE", 900)
+        user.activation_verified_until = now + timedelta(seconds=max_age)
+        user.save()
 
         token = _activation_serializer().dumps(
             {"uid": str(user.id), "nonce": user.activation_code_hash[-12:]},
@@ -199,7 +214,7 @@ def activate_password():
         or ""
     )
     if not token:
-        flash("Please enter your Worker ID and activation code first.", "error")
+        flash("Please enter your Worker ID and one-time code first.", "error")
         return redirect(url_for("auth.activate"))
 
     max_age = current_app.config.get("ACTIVATION_TOKEN_MAX_AGE", 900)
@@ -207,7 +222,7 @@ def activate_password():
         payload = _activation_serializer().loads(token, salt="activate-account", max_age=max_age)
     except (BadSignature, SignatureExpired):
         session.pop("activation_token", None)
-        flash("Activation session expired. Please enter your activation code again.", "error")
+        flash("Session expired. Please enter your one-time code again.", "error")
         return redirect(url_for("auth.activate"))
 
     user = User.objects(id=payload.get("uid")).first()
@@ -218,15 +233,21 @@ def activate_password():
         or user.activation_code_hash[-12:] != payload.get("nonce")
     ):
         session.pop("activation_token", None)
-        flash("This activation code is no longer valid.", "error")
+        flash("This code is no longer valid. Ask your admin for a new one.", "error")
         return redirect(url_for("auth.activate"))
 
+    now = utcnow_aware()
     expires_at = ensure_aware(user.activation_expires_at)
-    if not expires_at or expires_at < utcnow_aware():
+    verified_until = ensure_aware(getattr(user, "activation_verified_until", None))
+    step2_valid = (verified_until is not None and verified_until >= now) or (
+        expires_at is not None and expires_at >= now
+    )
+    if not step2_valid:
         user.clear_activation_code()
         user.save()
+        PasswordResetRequest.objects(user_id=user.id, status="approved").delete()
         session.pop("activation_token", None)
-        flash("This activation code has expired. Ask your admin for a new one.", "error")
+        flash("This code has expired. Ask your admin for a new one.", "error")
         return redirect(url_for("auth.activate"))
 
     if request.method == "POST":
@@ -280,7 +301,7 @@ def activate_password():
 # --------------------------------------------------------------------------
 @auth_bp.route("/request-password-reset", methods=["POST"])
 def request_password_reset():
-    worker_id = (request.form.get("worker_id") or "").strip().upper()
+    worker_id = re.sub(r"\s+", "", request.form.get("worker_id") or "").upper()
 
     if not worker_id:
         flash("Worker ID is required to request a reset.", "error")
@@ -288,6 +309,14 @@ def request_password_reset():
 
     user = User.objects(worker_id=worker_id).first()
     if user and user.status != "deactivated":
+        now = utcnow_aware()
+        exp = ensure_aware(user.activation_expires_at)
+        if not user.activation_code_hash or not exp or exp < now:
+            if user.activation_code_hash:
+                user.clear_activation_code()
+                user.save()
+            PasswordResetRequest.objects(user_id=user.id, status="approved").delete()
+
         pending = PasswordResetRequest.objects(
             user_id=user.id, status__in=["pending", "approved"]
         ).first()
@@ -297,7 +326,7 @@ def request_password_reset():
                 worker_id=user.worker_id,
                 full_name=user.full_name,
                 status="pending",
-                date_requested=utcnow_aware(),
+                date_requested=now,
             ).save()
 
     flash("If that Worker ID exists, a reset request has been sent to your admin.")
@@ -402,7 +431,7 @@ def create_worker():
         role=role,
         status="invited",
     )
-    new_worker.set_activation_code(code, expires_at)
+    new_worker.set_activation_code(code, expires_at, kind="activation")
     new_worker.save()
 
     AuditLog(
@@ -418,9 +447,10 @@ def create_worker():
         "worker_id": wid,
         "code": code,
         "kind": "activation",
+        "ttl_label": f"{ttl_hours} hours",
     }
     flash(
-        f"Invited {full_name}. Worker ID: {wid} | One-time activation code: {code} (valid 48 hours, shown once)."
+        f"Invited {full_name}. Worker ID: {wid} | One-time activation code: {code} (valid {ttl_hours} hours, shown once)."
     )
 
     return redirect(request.referrer or url_for("admin.user_management"))

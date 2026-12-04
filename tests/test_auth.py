@@ -2,8 +2,10 @@
 Tests for authentication and user management workflows.
 """
 
+from datetime import timedelta
 import re
 from app.models import AuditLog, PasswordResetRequest, User
+from app.utils.datetime_utils import ensure_aware, utcnow_aware
 
 
 def test_login_with_valid_password(client, worker_user):
@@ -273,3 +275,120 @@ def test_admin_direct_user_otp_generation(client, admin_user, worker_user):
     assert worker_user.activation_code_hash is not None
     assert worker_user.reset_otp is None
     assert worker_user.must_reset_password is True
+    assert worker_user.activation_code_kind == "reset"
+    assert b"5 minutes" in res.data
+
+    now = utcnow_aware()
+    exp = ensure_aware(worker_user.activation_expires_at)
+    assert exp is not None
+    remaining = exp - now
+    assert timedelta(minutes=4) <= remaining <= timedelta(minutes=5, seconds=5)
+
+
+def test_reset_code_expires_in_5_minutes_and_allows_re_request(client, admin_user, worker_user):
+    """Unused reset codes expire after 5 minutes and allow filing a fresh reset request."""
+    client.post(
+        "/login",
+        data={"worker_id": admin_user.worker_id, "password": "AdminPass123"},
+    )
+    res = client.post(f"/generate-user-otp/{worker_user.id}", follow_redirects=True)
+    match = re.search(r"One-Time Code for [^:]+:\s*(\d{6})", res.data.decode("utf-8"))
+    assert match is not None
+    code = match.group(1)
+
+    # Simulate 5 minutes + 1 second passing before worker uses the code
+    worker_user.reload()
+    worker_user.activation_expires_at = utcnow_aware() - timedelta(seconds=1)
+    worker_user.save()
+
+    client.get("/logout")
+    res_expired = client.post(
+        "/activate",
+        data={"worker_id": worker_user.worker_id, "code": code},
+        follow_redirects=True,
+    )
+    assert res_expired.status_code == 200
+    assert b"expired" in res_expired.data.lower()
+
+    # Worker can request a fresh reset even if the stale approved request existed
+    worker_user.reload()
+    assert worker_user.activation_code_hash is None
+    assert PasswordResetRequest.objects(user_id=worker_user.id, status="approved").count() == 0
+
+    client.post("/request-password-reset", data={"worker_id": worker_user.worker_id})
+    new_req = PasswordResetRequest.objects(user_id=worker_user.id, status="pending").first()
+    assert new_req is not None
+
+
+def test_request_password_reset_replaces_stale_approved_request(client, admin_user, worker_user):
+    """Submitting forgot-password after an unredeemed code expires creates a fresh pending request."""
+    client.post(
+        "/login",
+        data={"worker_id": admin_user.worker_id, "password": "AdminPass123"},
+    )
+    client.post(f"/generate-user-otp/{worker_user.id}", follow_redirects=True)
+    client.get("/logout")
+
+    # Expire the code without hitting /activate or /team cleanup
+    worker_user.reload()
+    worker_user.activation_expires_at = utcnow_aware() - timedelta(seconds=10)
+    worker_user.save()
+    assert PasswordResetRequest.objects(user_id=worker_user.id, status="approved").count() == 1
+
+    res = client.post(
+        "/request-password-reset",
+        data={"worker_id": worker_user.worker_id},
+        follow_redirects=True,
+    )
+    assert res.status_code == 200
+    assert PasswordResetRequest.objects(user_id=worker_user.id, status="approved").count() == 0
+    assert PasswordResetRequest.objects(user_id=worker_user.id, status="pending").count() == 1
+
+
+def test_reset_code_whitespace_and_step2_grace_window(client, admin_user, worker_user):
+    """Pasted spaces in Worker ID/code work, and Step 2 succeeds even if 5-min window elapses mid-typing."""
+    client.post(
+        "/login",
+        data={"worker_id": admin_user.worker_id, "password": "AdminPass123"},
+    )
+    res = client.post(f"/generate-user-otp/{worker_user.id}", follow_redirects=True)
+    match = re.search(r"One-Time Code for [^:]+:\s*(\d{6})", res.data.decode("utf-8"))
+    assert match is not None
+    code = match.group(1)
+
+    # Enter code right before 5-min expiry with spaces and lowercase worker_id
+    worker_user.reload()
+    worker_user.activation_expires_at = utcnow_aware() + timedelta(seconds=15)
+    worker_user.save()
+
+    client.get("/logout")
+    spaced_code = f" {code[:3]} {code[3:]} "
+    res_step1 = client.post(
+        "/activate",
+        data={"worker_id": f" {worker_user.worker_id.lower()} ", "code": spaced_code},
+        follow_redirects=False,
+    )
+    assert res_step1.status_code == 302
+    step2_url = res_step1.headers["Location"]
+    assert "/activate/password" in step2_url
+
+    # Simulate 5-min entry window elapsing while worker is typing their new password
+    worker_user.reload()
+    worker_user.activation_expires_at = utcnow_aware() - timedelta(seconds=5)
+    worker_user.save()
+
+    res_step2 = client.post(
+        step2_url,
+        data={
+            "new_password": "ResetSuccessPassword9",
+            "confirm_password": "ResetSuccessPassword9",
+        },
+        follow_redirects=False,
+    )
+    assert res_step2.status_code == 302
+    assert "/worker/dashboard" in res_step2.headers["Location"]
+
+    worker_user.reload()
+    assert worker_user.check_password("ResetSuccessPassword9") is True
+    assert worker_user.activation_code_hash is None
+    assert worker_user.activation_verified_until is None

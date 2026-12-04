@@ -218,10 +218,18 @@ def _cleanup_expired_codes() -> None:
     users_with_codes = User.objects(activation_code_hash__ne=None)
     for u in users_with_codes:
         exp = ensure_aware(u.activation_expires_at)
-        if not exp or exp < now:
+        verified_until = ensure_aware(getattr(u, "activation_verified_until", None))
+        code_expired = not exp or exp < now
+        step2_active = verified_until is not None and verified_until >= now
+        if code_expired and not step2_active:
             u.clear_activation_code()
             u.save()
             PasswordResetRequest.objects(user_id=u.id, status="approved").delete()
+
+    for req in PasswordResetRequest.objects(status="approved"):
+        u = User.objects(id=req.user_id).first()
+        if not u or not u.activation_code_hash:
+            req.delete()
 
 
 def _render_team_page(active_tab: str = "members"):
@@ -519,15 +527,15 @@ def settings():
 # --------------------------------------------------------------------------
 # Password Reset Request Management & 6-Digit One-Time Code Generation
 # --------------------------------------------------------------------------
-def _issue_six_digit_code(target_user: User) -> str:
-    """Generate and store a hashed 6-digit single-use code (48 h TTL)."""
+def _issue_six_digit_code(target_user: User) -> tuple[str, int]:
+    """Generate and store a hashed 6-digit single-use reset code (5-min default TTL)."""
     code = f"{secrets.randbelow(900000) + 100000}"
-    ttl_hours = current_app.config.get("ACTIVATION_CODE_TTL_HOURS", 48)
-    expires_at = utcnow_aware() + timedelta(hours=ttl_hours)
-    target_user.set_activation_code(code, expires_at)
+    ttl_minutes = current_app.config.get("RESET_CODE_TTL_MINUTES", 5)
+    expires_at = utcnow_aware() + timedelta(minutes=ttl_minutes)
+    target_user.set_activation_code(code, expires_at, kind="reset")
     target_user.must_reset_password = True
     target_user.save()
-    return code
+    return code, ttl_minutes
 
 
 @admin_bp.route("/generate-otp/<request_id>", methods=["POST"])
@@ -538,14 +546,14 @@ def generate_otp(request_id):
     req = PasswordResetRequest.objects(id=request_id).first()
     if not req:
         flash("Password reset request not found.", "error")
-        return redirect(request.referrer or url_for("admin.team_list", tab="requests"))
+        return redirect(url_for("admin.team_list", tab="requests"))
 
     target_user = User.objects(id=req.user_id).first()
     if not target_user or target_user.status == "deactivated":
         flash("Target employee account not found or deactivated.", "error")
-        return redirect(request.referrer or url_for("admin.team_list", tab="requests"))
+        return redirect(url_for("admin.team_list", tab="requests"))
 
-    code = _issue_six_digit_code(target_user)
+    code, ttl_minutes = _issue_six_digit_code(target_user)
 
     req.otp_code = None  # Never store plaintext code
     req.status = "approved"
@@ -565,24 +573,25 @@ def generate_otp(request_id):
         "worker_id": target_user.worker_id,
         "code": code,
         "kind": "reset",
+        "ttl_label": f"{ttl_minutes} minutes",
     }
     flash(
-        f"One-Time Code for {target_user.full_name} ({target_user.worker_id}): {code}. Valid for 48 hours and shown once."
+        f"One-Time Code for {target_user.full_name} ({target_user.worker_id}): {code}. Valid for {ttl_minutes} minutes and shown once."
     )
-    return redirect(request.referrer or url_for("admin.team_list", tab="requests"))
+    return redirect(url_for("admin.team_list", tab="requests"))
 
 
 @admin_bp.route("/generate-user-otp/<user_id>", methods=["POST"])
 @login_required
 @admin_required
 def generate_user_otp(user_id):
-    """Directly generate a 6-digit activation/reset code for an employee."""
+    """Directly generate a 6-digit reset code for an employee."""
     target_user = User.objects(id=user_id).first()
     if not target_user or target_user.status == "deactivated":
         flash("User not found or deactivated.", "error")
         return redirect(request.referrer or url_for("admin.team_list"))
 
-    code = _issue_six_digit_code(target_user)
+    code, ttl_minutes = _issue_six_digit_code(target_user)
 
     PasswordResetRequest.objects(user_id=target_user.id).delete()
     PasswordResetRequest(
@@ -608,9 +617,10 @@ def generate_user_otp(user_id):
         "worker_id": target_user.worker_id,
         "code": code,
         "kind": "reset",
+        "ttl_label": f"{ttl_minutes} minutes",
     }
     flash(
-        f"One-Time Code for {target_user.full_name} ({target_user.worker_id}): {code}. Valid for 48 hours and shown once."
+        f"One-Time Code for {target_user.full_name} ({target_user.worker_id}): {code}. Valid for {ttl_minutes} minutes and shown once."
     )
     return redirect(request.referrer or url_for("admin.team_list"))
 
@@ -619,15 +629,26 @@ def generate_user_otp(user_id):
 @login_required
 @admin_required
 def cancel_otp(request_id):
-    """Cancel or dismiss an employee's password reset request."""
+    """Cancel or dismiss an employee's password reset request (and revoke any active code)."""
     req = PasswordResetRequest.objects(id=request_id).first()
     if req:
+        was_approved = req.status == "approved"
         target_user = User.objects(id=req.user_id).first()
         if target_user:
             target_user.clear_activation_code()
             target_user.must_reset_password = False
             target_user.save()
         req.delete()
-        flash(f"Password reset request for {req.full_name or req.worker_id} has been dismissed.")
+        if was_approved:
+            audit_log(
+                current_user,
+                "user.reset_code_revoked",
+                "user",
+                target_user.id if target_user else None,
+                f"Revoked active reset code for {req.full_name or req.worker_id} ({req.worker_id})",
+            )
+            flash(f"Reset code for {req.full_name or req.worker_id} has been revoked and the request dismissed.")
+        else:
+            flash(f"Password reset request for {req.full_name or req.worker_id} has been dismissed.")
 
-    return redirect(request.referrer or url_for("admin.team_list", tab="requests"))
+    return redirect(url_for("admin.team_list", tab="requests"))

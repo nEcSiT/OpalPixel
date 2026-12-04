@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8"/>
     <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
-    <title>Activate your account — OpalPixel</title>
+    <title>Activate or reset password — OpalPixel</title>
     <link rel="icon" type="image/png" href="{{ url_for('static', filename='uploads/Logo opalpixel_1.png') }}"/>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}"/>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet"/>
@@ -31,9 +31,9 @@
     <!-- Right activation step 1 -->
     <div class="flex items-center justify-center p-6 sm:p-12">
         <div class="w-full max-w-[380px]">
-            <h2 class="text-2xl font-semibold tracking-tight text-ink-900 dark:text-white">Activate your account</h2>
+            <h2 class="text-2xl font-semibold tracking-tight text-ink-900 dark:text-white">Activate or reset password</h2>
             <p class="text-sm text-ink-500 dark:text-[#9A9EA8] mt-1">
-                Step 1 of 2. Your admin gave you a Worker ID and a one-time activation code.
+                Step 1 of 2. Enter your Worker ID and the 6-digit one-time code from your admin.
             </p>
 
             {% with messages = get_flashed_messages(with_categories=true) %}
@@ -53,13 +53,13 @@
 
                 <div>
                     <label for="actWorkerId" class="block text-xs font-medium text-ink-700 dark:text-[#ECEDEF] mb-1.5">Worker ID</label>
-                    <input id="actWorkerId" name="worker_id" type="text" required placeholder="OPL-"
+                    <input id="actWorkerId" name="worker_id" type="text" required autocomplete="username" placeholder="OPL-"
                         class="w-full h-11 px-3.5 rounded-[10px] border border-ink-300 dark:border-[#262932] bg-white dark:bg-[#16181D] text-sm focus:outline-none focus:ring-2 focus:ring-opal-600"/>
                 </div>
 
                 <div>
-                    <label for="actCode" class="block text-xs font-medium text-ink-700 dark:text-[#ECEDEF] mb-1.5">Activation code</label>
-                    <input id="actCode" name="code" type="text" inputmode="numeric" maxlength="6" required placeholder="6 digits"
+                    <label for="actCode" class="block text-xs font-medium text-ink-700 dark:text-[#ECEDEF] mb-1.5">One-time code</label>
+                    <input id="actCode" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="12" required placeholder="6 digits"
                         class="w-full h-11 px-3.5 rounded-[10px] border border-ink-300 dark:border-[#262932] bg-white dark:bg-[#16181D] text-sm tracking-widest focus:outline-none focus:ring-2 focus:ring-opal-600"/>
                 </div>
 
@@ -74,7 +74,7 @@
                     Back to sign in
                 </a>
                 <p class="text-xs text-ink-500 dark:text-[#9A9EA8] mt-3">
-                    The code works once and expires after 48 hours. Ask your admin for a new one if it fails.
+                    The code works once. Password reset codes expire after 5 minutes; new-account activation codes expire after 48 hours. Ask your admin for a new one if it fails.
                 </p>
             </div>
         </div>

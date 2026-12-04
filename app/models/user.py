@@ -32,6 +32,8 @@ class User(UserMixin, me.Document):
     activation_code_hash = me.StringField(max_length=256)
     activation_expires_at = me.DateTimeField()
     activation_attempts = me.IntField(default=0)
+    activation_code_kind = me.StringField(max_length=20)  # "activation" | "reset"
+    activation_verified_until = me.DateTimeField()
     last_login_at = me.DateTimeField()
     reset_otp = me.StringField(max_length=10)  # deprecated legacy field
     must_reset_password = me.BooleanField(default=False)
@@ -61,17 +63,22 @@ class User(UserMixin, me.Document):
             return check_password_hash(self.password_hash, password)
         return False
 
-    def set_activation_code(self, code: str, expires_at) -> None:
-        """Store a hashed single-use 6-digit activation code."""
+    def set_activation_code(self, code: str, expires_at, kind: str = "activation") -> None:
+        """Store a hashed single-use 6-digit activation or reset code."""
         self.activation_code_hash = generate_password_hash(code)
         self.activation_expires_at = expires_at
         self.activation_attempts = 0
+        self.activation_code_kind = kind
+        self.activation_verified_until = None
+        self.reset_otp = None
 
     def clear_activation_code(self) -> None:
-        """Remove activation code fields after use or expiry."""
+        """Remove activation/reset code fields after use or expiry."""
         self.activation_code_hash = None
         self.activation_expires_at = None
         self.activation_attempts = 0
+        self.activation_code_kind = None
+        self.activation_verified_until = None
         self.reset_otp = None
 
     def check_activation_code(self, code: str) -> bool:

@@ -36,6 +36,7 @@ class Config:
 
     # Auth & Security
     ACTIVATION_CODE_TTL_HOURS = int(os.environ.get("ACTIVATION_CODE_TTL_HOURS", 48))
+    RESET_CODE_TTL_MINUTES = int(os.environ.get("RESET_CODE_TTL_MINUTES", 5))
     ACTIVATION_MAX_ATTEMPTS = int(os.environ.get("ACTIVATION_MAX_ATTEMPTS", 5))
     ACTIVATION_TOKEN_MAX_AGE = 900  # 15 minutes between step 1 and step 2
     RATELIMIT_STORAGE_URI = os.environ.get("RATELIMIT_STORAGE_URI", "memory://")
