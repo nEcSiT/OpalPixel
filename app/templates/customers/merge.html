@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% from "components/ui.html" import page_header %}
+
+{% block title %}Merge Customers — {{ company.name }}{% endblock %}
+
+{% block content %}
+{% call page_header('Merge customers', 'Move all invoices to the surviving customer and archive the duplicate. Issued invoice snapshots are never changed.') %}
+  <a href="{{ url_for('customers.list_customers') }}" class="btn-secondary">Back to customers</a>
+{% endcall %}
+
+<!-- Selection bar -->
+<form method="GET" action="{{ url_for('customers.merge') }}" class="card p-4 mb-6 grid sm:grid-cols-3 gap-4 items-end">
+  <div>
+    <label class="block text-xs font-medium text-ink-500 mb-1">Keep (surviving customer)</label>
+    <select name="keep" onchange="this.form.submit()" class="input-ui">
+      {% for c in customers %}
+      <option value="{{ c.id }}" {% if keep_c and c.id == keep_c.id %}selected{% endif %}>
+        {{ c.customer_number }} — {{ c.display_name }}
+      </option>
+      {% endfor %}
+    </select>
+  </div>
+  <div>
+    <label class="block text-xs font-medium text-ink-500 mb-1">Merge &amp; archive (duplicate)</label>
+    <select name="drop" onchange="this.form.submit()" class="input-ui">
+      {% for c in customers %}
+      <option value="{{ c.id }}" {% if drop_c and c.id == drop_c.id %}selected{% endif %}>
+        {{ c.customer_number }} — {{ c.display_name }}
+      </option>
+      {% endfor %}
+    </select>
+  </div>
+  <div>
+    <button type="submit" class="btn-secondary w-full">Compare</button>
+  </div>
+</form>
+
+{% if keep_c and drop_c and keep_c.id != drop_c.id %}
+<form method="POST" action="{{ url_for('customers.merge') }}" class="card p-6 space-y-5 max-w-3xl">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+  <input type="hidden" name="keep_id" value="{{ keep_c.id }}" />
+  <input type="hidden" name="drop_id" value="{{ drop_c.id }}" />
+
+  <div class="p-3.5 rounded-[10px] bg-opal-100/60 dark:bg-opal-600/15 text-xs text-ink-900 dark:text-[#ECEDEF]">
+    <strong>Effect:</strong> {{ drop_invoice_count }} invoice(s) will move from
+    <strong>{{ drop_c.display_name }} ({{ drop_c.customer_number }})</strong> to
+    <strong>{{ keep_c.display_name }} ({{ keep_c.customer_number }})</strong>.
+    {{ drop_c.customer_number }} will be archived. Old invoice snapshots are NOT changed.
+  </div>
+
+  <div class="divide-y divide-ink-100 dark:divide-darkborder text-sm">
+    {% set fields = [
+      ('display_name', 'Display name', keep_c.display_name, drop_c.display_name),
+      ('email', 'Email', keep_c.email or '—', drop_c.email or '—'),
+      ('phone', 'Phone', keep_c.phone or '—', drop_c.phone or '—'),
+      ('address', 'Address', keep_c.full_address or '—', drop_c.full_address or '—'),
+      ('tin', 'TIN', keep_c.tin or '—', drop_c.tin or '—'),
+    ] %}
+    {% for key, label, k_val, d_val in fields %}
+    <div class="py-3 grid sm:grid-cols-3 gap-3 items-center">
+      <span class="text-xs font-semibold text-ink-500">{{ label }}</span>
+      <label class="flex items-center gap-2 cursor-pointer">
+        <input type="radio" name="choice_{{ key }}" value="keep" checked class="accent-opal-600" />
+        <span class="truncate">{{ k_val }}</span>
+      </label>
+      <label class="flex items-center gap-2 cursor-pointer">
+        <input type="radio" name="choice_{{ key }}" value="drop" class="accent-opal-600" />
+        <span class="truncate">{{ d_val }}</span>
+      </label>
+    </div>
+    {% endfor %}
+  </div>
+
+  <div class="flex items-center justify-end gap-2 pt-3 border-t border-ink-300/60 dark:border-darkborder">
+    <a href="{{ url_for('customers.list_customers') }}" class="btn-secondary">Cancel</a>
+    <button type="submit" class="btn-primary">
+      <span class="material-symbols-outlined text-[18px]">merge_type</span>
+      <span>Merge customers</span>
+    </button>
+  </div>
+</form>
+{% else %}
+<div class="card p-6 text-sm text-ink-500">Select two distinct active customers above to merge.</div>
+{% endif %}
+{% endblock %}

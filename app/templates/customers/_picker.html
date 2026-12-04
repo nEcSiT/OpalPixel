@@ -1,0 +1,81 @@
+{# Reusable CRM Customer Picker component for invoice builder (create + edit) #}
+{% set sel = selected_customer %}
+<div data-customer-picker class="space-y-3">
+  <input type="hidden" name="customer_id" id="customerIdInput" value="{{ sel.id if sel else '' }}" />
+
+  <!-- Search box (hidden when a customer is selected) -->
+  <div id="customerSearchBox" class="relative {% if sel %}hidden{% endif %}">
+    <div class="relative">
+      <span class="material-symbols-outlined text-[18px] text-ink-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none">search</span>
+      <input type="text"
+             id="customerSearchInput"
+             name="q"
+             autocomplete="off"
+             placeholder="Search customer by name, phone, email, or CUS-…"
+             hx-get="{{ url_for('customers.search') }}"
+             hx-trigger="keyup changed delay:200ms"
+             hx-target="#customerPickerResults"
+             hx-vals='{"limit": 8}'
+             class="input-ui pl-9" />
+    </div>
+    <div id="customerPickerResults"
+         class="hidden absolute left-0 right-0 mt-1.5 bg-white dark:bg-darkcard border border-ink-300 dark:border-darkborder rounded-[10px] shadow-xl z-40 max-h-72 overflow-y-auto">
+    </div>
+    <p class="text-[11px] text-ink-500 mt-1.5">
+      Type at least 2 characters to find an existing customer, or create a new one without leaving this page.
+    </p>
+  </div>
+
+  <!-- Selected customer card -->
+  <div id="selectedCustomerCard"
+       class="{% if not sel %}hidden{% endif %} p-4 rounded-[10px] border border-opal-600/30 bg-opal-100/35 dark:bg-opal-600/10 space-y-1.5">
+    <div class="flex items-start justify-between gap-3">
+      <div class="min-w-0">
+        <div class="flex items-center gap-2 flex-wrap">
+          <a id="cardCustName"
+             href="{{ url_for('customers.profile', customer_id=sel.id) if sel else '#' }}"
+             target="_blank"
+             class="text-sm font-semibold text-ink-900 dark:text-white hover:text-opal-600">
+            {{ sel.display_name if sel else '' }}
+          </a>
+          <span id="cardCustNumber" class="font-mono text-[11px] px-1.5 py-0.5 rounded bg-white/80 dark:bg-darkcard text-ink-500">
+            {{ sel.customer_number if sel else '' }}
+          </span>
+        </div>
+        <p id="cardCustContact" class="text-xs text-ink-700 dark:text-[#ECEDEF] mt-0.5">
+          {% if sel %}
+            {{ [sel.email, sel.phone]|select|join(' · ') or 'No contact info' }}
+          {% endif %}
+        </p>
+        <p id="cardCustAddress" class="text-xs text-ink-500 dark:text-[#9A9EA8]">
+          {% if sel %}
+            {{ [sel.full_address, ('TIN: ' ~ sel.tin) if sel.tin else '']|select|join(' · ') }}
+          {% endif %}
+        </p>
+        <p id="cardCustMeta" class="text-[11px] text-ink-500 mt-1">
+          {% if customer_meta %}
+            {% if customer_meta.last_invoice_date %}Last invoice {{ customer_meta.last_invoice_date }}{% endif %}
+            {% if customer_meta.last_invoice_date and customer_meta.open_count is defined %} · {% endif %}
+            {% if customer_meta.open_count is defined %}{{ customer_meta.open_count }} open{% endif %}
+          {% endif %}
+        </p>
+        <p id="cardCustDefaults" class="text-[11px] text-opal-600 font-medium hidden"></p>
+      </div>
+
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button type="button"
+                onclick="window.opalPicker && window.opalPicker.clearSelection()"
+                class="btn-secondary !min-h-[32px] !px-2.5 text-xs">
+          Change
+        </button>
+        <button type="button"
+                id="cardEditCustomerBtn"
+                data-customer-id="{{ sel.id if sel else '' }}"
+                onclick="window.opalPicker && window.opalPicker.openEditDrawer(this.dataset.customerId)"
+                class="btn-ghost !min-h-[32px] !px-2.5 text-xs text-opal-600">
+          Edit ↗
+        </button>
+      </div>
+    </div>
+  </div>
+</div>

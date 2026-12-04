@@ -1,0 +1,179 @@
+{% extends "base.html" %}
+{% from "components/ui.html" import page_header, empty_state, status_pill %}
+
+{% block title %}Customers — {{ company.name }}{% endblock %}
+
+{% block content %}
+{% call page_header('Customers', 'Enter a customer once and auto-fill every future invoice.') %}
+  {% if current_user.role == 'admin' %}
+  <a href="{{ url_for('customers.import_csv') }}" class="btn-secondary">
+    <span class="material-symbols-outlined text-[18px]">upload_file</span>
+    <span>Import CSV</span>
+  </a>
+  <a href="{{ url_for('exports.customers_csv') }}" class="btn-secondary">
+    <span class="material-symbols-outlined text-[18px]">download</span>
+    <span>Export</span>
+  </a>
+  {% endif %}
+  <button type="button" onclick="openCustomerDrawer('{{ url_for('customers.create_customer') }}')" class="btn-primary">
+    <span class="material-symbols-outlined text-[18px]">person_add</span>
+    <span>New customer</span>
+  </button>
+{% endcall %}
+
+{% if dup_pair and current_user.role == 'admin' %}
+<div class="mb-5 p-3.5 rounded-[10px] bg-[#FFF1D6] dark:bg-[#B26A00]/20 border border-[#B26A00]/30 flex flex-wrap items-center justify-between gap-3 text-xs">
+  <div class="flex items-center gap-2 text-[#B26A00] dark:text-[#FDB022] font-medium">
+    <span class="material-symbols-outlined text-[18px]">merge_type</span>
+    <span>
+      Possible duplicate customers: <strong>{{ dup_pair[0].display_name }}</strong> ({{ dup_pair[0].customer_number }})
+      and <strong>{{ dup_pair[1].display_name }}</strong> ({{ dup_pair[1].customer_number }}) {{ dup_pair[2] }}.
+    </span>
+  </div>
+  <a href="{{ url_for('customers.merge', keep=dup_pair[0].id, drop=dup_pair[1].id) }}" class="font-semibold text-ink-900 dark:text-white underline hover:text-opal-600">
+    Review &amp; merge
+  </a>
+</div>
+{% endif %}
+
+<!-- Filter Bar -->
+<form method="GET" action="{{ url_for('customers.list_customers') }}" class="card p-3.5 mb-5 flex flex-wrap items-center gap-3">
+  <div class="relative flex-1 min-w-[220px]">
+    <span class="material-symbols-outlined text-[18px] text-ink-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none">search</span>
+    <input type="search" name="q" value="{{ q }}" placeholder="Search name, company, phone, email, CUS-..." class="input-ui pl-9" />
+  </div>
+
+  <select name="tag" onchange="this.form.submit()" class="input-ui !w-auto min-w-[130px]">
+    <option value="">All tags</option>
+    {% for t in all_tags %}
+    <option value="{{ t }}" {% if current_tag == t %}selected{% endif %}>#{{ t }}</option>
+    {% endfor %}
+  </select>
+
+  <select name="status" onchange="this.form.submit()" class="input-ui !w-auto min-w-[130px]">
+    <option value="active" {% if current_status == 'active' %}selected{% endif %}>Active</option>
+    <option value="archived" {% if current_status == 'archived' %}selected{% endif %}>Archived</option>
+    <option value="all" {% if current_status == 'all' %}selected{% endif %}>All statuses</option>
+  </select>
+
+  <label class="inline-flex items-center gap-2 px-3 min-h-[40px] rounded-[10px] border border-ink-300 dark:border-darkborder text-xs font-medium cursor-pointer select-none">
+    <input type="checkbox" name="owing" value="1" {% if owing_only %}checked{% endif %} onchange="this.form.submit()" class="accent-opal-600" />
+    <span>Owing balance</span>
+  </label>
+
+  <button type="submit" class="btn-secondary">Filter</button>
+  {% if q or current_tag or owing_only or current_status != 'active' %}
+  <a href="{{ url_for('customers.list_customers') }}" class="btn-ghost text-xs">Reset</a>
+  {% endif %}
+</form>
+
+{% if customers %}
+<div class="card overflow-hidden">
+  <div class="overflow-x-auto">
+    <table class="w-full text-left border-collapse">
+      <thead class="bg-ink-100/60 dark:bg-white/5 border-b border-ink-300/60 dark:border-darkborder text-[11px] font-semibold uppercase tracking-wider text-ink-500">
+        <tr>
+          <th class="px-4 py-3">No.</th>
+          <th class="px-4 py-3">Customer</th>
+          <th class="px-4 py-3">Contact</th>
+          <th class="px-4 py-3 text-right">Invoices</th>
+          <th class="px-4 py-3 text-right">Billed</th>
+          <th class="px-4 py-3 text-right">Owing</th>
+          <th class="px-4 py-3 text-right">Actions</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-ink-100 dark:divide-darkborder text-sm">
+        {% for c in customers %}
+        {% set st = stats_map.get(c.id|string, {'invoice_count': 0, 'billed': 0, 'owing': 0}) %}
+        <tr class="hover:bg-opal-100/30 dark:hover:bg-white/5 transition-colors">
+          <td class="px-4 py-3.5 font-mono text-xs text-ink-500 whitespace-nowrap">{{ c.customer_number }}</td>
+          <td class="px-4 py-3.5">
+            <a href="{{ url_for('customers.profile', customer_id=c.id) }}" class="font-semibold text-ink-900 dark:text-white hover:text-opal-600">
+              {{ c.display_name }}
+            </a>
+            {% if c.status == 'archived' %}
+            <span class="ml-1.5 text-[11px] px-2 py-0.5 rounded-full bg-ink-100 text-ink-500">Archived</span>
+            {% endif %}
+            {% if c.tags %}
+            <div class="flex flex-wrap gap-1 mt-1">
+              {% for t in c.tags %}
+              <span class="text-[11px] px-1.5 py-0.5 rounded bg-ink-100 dark:bg-white/10 text-ink-500">#{{ t }}</span>
+              {% endfor %}
+            </div>
+            {% endif %}
+          </td>
+          <td class="px-4 py-3.5 text-xs text-ink-500 dark:text-[#9A9EA8]">
+            {% if c.phone %}<div>{{ c.phone }}</div>{% endif %}
+            {% if c.email %}<div>{{ c.email }}</div>{% endif %}
+          </td>
+          <td class="px-4 py-3.5 text-right tabular-nums">{{ st.invoice_count }}</td>
+          <td class="px-4 py-3.5 text-right tabular-nums font-medium">{{ company.currency_symbol }}{{ '%.2f'|format(st.billed) }}</td>
+          <td class="px-4 py-3.5 text-right tabular-nums font-semibold {% if st.owing > 0 %}text-[#B26A00]{% else %}text-ink-500{% endif %}">
+            {{ company.currency_symbol }}{{ '%.2f'|format(st.owing) }}
+          </td>
+          <td class="px-4 py-3.5 text-right whitespace-nowrap space-x-1">
+            <a href="{{ url_for('invoices.create', customer=c.id) }}" class="btn-ghost !min-h-[32px] !px-2.5 text-xs text-opal-600">
+              + Invoice
+            </a>
+            <button type="button" onclick="openCustomerDrawer('{{ url_for('customers.edit_customer', customer_id=c.id) }}')" class="btn-ghost !min-h-[32px] !px-2.5 text-xs">
+              Edit
+            </button>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Pagination -->
+  <div class="px-4 py-3 border-t border-ink-300/60 dark:border-darkborder flex items-center justify-between text-xs text-ink-500">
+    <span>Showing {{ customers|length }} of {{ total }} customer(s)</span>
+    <div class="flex items-center gap-1.5">
+      {% if page > 1 %}
+      <a href="{{ url_for('customers.list_customers', q=q, tag=current_tag, status=current_status, owing='1' if owing_only else '', page=page-1) }}" class="btn-secondary !min-h-[32px] !px-3 text-xs">Prev</a>
+      {% endif %}
+      <span class="px-2">Page {{ page }} of {{ total_pages }}</span>
+      {% if page < total_pages %}
+      <a href="{{ url_for('customers.list_customers', q=q, tag=current_tag, status=current_status, owing='1' if owing_only else '', page=page+1) }}" class="btn-secondary !min-h-[32px] !px-3 text-xs">Next</a>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% else %}
+  {% call empty_state('group', 'No customers yet', 'Add a customer, import a CSV, or build your customer list from existing invoices.') %}
+    <button type="button" onclick="openCustomerDrawer('{{ url_for('customers.create_customer') }}')" class="btn-primary">
+      + New customer
+    </button>
+    {% if current_user.role == 'admin' and has_unlinked_invoices %}
+    <form method="POST" action="{{ url_for('customers.migrate_from_invoices') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+      <button type="submit" class="btn-secondary">Build from invoices</button>
+    </form>
+    {% endif %}
+  {% endcall %}
+{% endif %}
+
+<div id="customerDrawerContainer"></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  function openCustomerDrawer(url) {
+    if (window.htmx) {
+      htmx.ajax('GET', url, '#customerDrawerContainer');
+    } else {
+      fetch(url).then(r => r.text()).then(html => {
+        document.getElementById('customerDrawerContainer').innerHTML = html;
+      });
+    }
+  }
+  function closeCustomerDrawer() {
+    document.getElementById('customerDrawerContainer').innerHTML = '';
+  }
+  {% if open_new %}
+  document.addEventListener('DOMContentLoaded', () => {
+    openCustomerDrawer('{{ url_for("customers.create_customer") }}');
+  });
+  {% endif %}
+</script>
+{% endblock %}

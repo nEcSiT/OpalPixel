@@ -1,268 +1,285 @@
 """
-Admin-only routes — dashboard, user management, reports, settings, logs, team.
+Admin and shared list routes — dashboard, invoices, payments, reports, activity log, team, settings.
 """
 
+from __future__ import annotations
+
 import json
-import uuid
-import calendar
-from collections import defaultdict
-from datetime import datetime
-
-from flask import Blueprint, render_template, redirect, url_for, request, flash
-from flask_login import login_required, current_user
-import cloudinary.uploader
-
+import re
 import secrets
-from app.models import User, Invoice, Receipt, PasswordResetRequest
+from datetime import timedelta
+
+from flask import Blueprint, current_app, flash, redirect, render_template, request, session, url_for
+from flask_login import current_user, login_required
+from mongoengine.queryset.visitor import Q
+
+from app.models import AuditLog, Customer, Invoice, PasswordResetRequest, Receipt, User
+from app.services import report_service
+from app.services.audit_service import log as audit_log
+from app.utils.datetime_utils import ensure_aware, utcnow_aware
 from app.utils.decorators import admin_required
 
 admin_bp = Blueprint("admin", __name__)
 
 
 # --------------------------------------------------------------------------
-# Dashboard
+# Global Search (HTMX top bar)
+# --------------------------------------------------------------------------
+@admin_bp.route("/search")
+@login_required
+def global_search():
+    q = (request.args.get("q") or "").strip()
+    if len(q) < 2:
+        return ""
+
+    pat = re.compile(re.escape(q), re.IGNORECASE)
+    customers = list(
+        Customer.objects(status="active")
+        .filter(Q(display_name=pat) | Q(customer_number=pat) | Q(phone=pat) | Q(email=pat))
+        .limit(4)
+    )
+    inv_q = Invoice.objects(Q(invoice_number=pat) | Q(client_name=pat) | Q(client_phone=pat))
+    if current_user.role != "admin":
+        inv_q = inv_q.filter(user_id=current_user.id)
+    invoices = list(inv_q.order_by("-date_created").limit(4))
+
+    rec_q = Receipt.objects(Q(receipt_number=pat) | Q(reference=pat))
+    if current_user.role != "admin":
+        my_ids = [i.id for i in Invoice.objects(user_id=current_user.id).only("id")]
+        rec_q = rec_q.filter(invoice_id__in=my_ids)
+    receipts = list(rec_q.order_by("-payment_date").limit(4))
+
+    return render_template(
+        "components/global_search_results.html",
+        q=q,
+        customers=customers,
+        invoices=invoices,
+        receipts=receipts,
+    )
+
+
+# --------------------------------------------------------------------------
+# Dashboard (W2)
 # --------------------------------------------------------------------------
 @admin_bp.route("/dashboard")
 @login_required
 @admin_required
 def dashboard():
-    invoices = list(Invoice.objects.order_by('-date_created'))
-    workers = list(User.objects(role="worker"))
-    receipts = list(Receipt.objects.order_by('-payment_date'))
-
-    today = datetime.utcnow().date()
-    stats = {
-        "revenue": sum(i.amount for i in invoices if i.status == "Paid"),
-        "invoices_today": sum(
-            1 for i in invoices if i.date_created and i.date_created.date() == today
-        ),
-        "pending": sum(1 for i in invoices if i.status == "Pending"),
-        "active_workers": len(workers),
-    }
-
-    activities: list[dict] = []
-    for inv in invoices[:8]:
-        activities.append(
-            {
-                "type": "invoice",
-                "title": f"Invoice {inv.invoice_number or str(inv.id)[:8]} ({inv.status})",
-                "meta": inv.client_name,
-                "timestamp": inv.date_created,
-            }
-        )
-    for rec in receipts[:8]:
-        inv = Invoice.objects(id=rec.invoice_id).first()
-        activities.append(
-            {
-                "type": "receipt",
-                "title": f"Receipt {rec.receipt_number}",
-                "meta": inv.client_name if inv else "—",
-                "timestamp": rec.payment_date,
-            }
-        )
-    activities.sort(key=lambda x: x["timestamp"] or datetime.min, reverse=True)
-
+    data = report_service.get_dashboard_data(user_id=None)
     return render_template(
-        "admin_dashboard.html",
+        "dashboard.html",
         user=current_user,
-        invoices=invoices,
-        workers=workers,
-        stats=stats,
-        recent_activities=activities[:8],
+        is_admin_view=True,
+        data=data,
     )
 
 
 # --------------------------------------------------------------------------
-# Lists
+# Unified Invoices & Payments Lists (W3, W11)
 # --------------------------------------------------------------------------
 @admin_bp.route("/invoices")
 @login_required
-@admin_required
 def invoices_list():
-    invoices = list(Invoice.objects.order_by('-date_created'))
-    return render_template("invoices_list.html", user=current_user, invoices=invoices)
+    """Unified invoices list (admin sees all, worker sees own)."""
+    try:
+        page = max(int(request.args.get("page", 1)), 1)
+    except (ValueError, TypeError):
+        page = 1
+
+    res = report_service.query_invoices_page(
+        current_user,
+        q=request.args.get("q", ""),
+        status=request.args.get("status", "all"),
+        customer_id=request.args.get("customer_id", ""),
+        date_from=request.args.get("date_from", ""),
+        date_to=request.args.get("date_to", ""),
+        page=page,
+        per_page=25,
+    )
+    customers = list(Customer.objects(status="active").only("id", "display_name").order_by("display_name").limit(100))
+    return render_template(
+        "invoices_list.html",
+        user=current_user,
+        is_admin_view=(current_user.role == "admin"),
+        list_endpoint="admin.invoices_list",
+        customers=customers,
+        filters={
+            "q": request.args.get("q", ""),
+            "status": request.args.get("status", "all"),
+            "customer_id": request.args.get("customer_id", ""),
+            "date_from": request.args.get("date_from", ""),
+            "date_to": request.args.get("date_to", ""),
+        },
+        **res,
+    )
+
+
+@admin_bp.route("/payments")
+@login_required
+def payments_list():
+    """Unified payments (receipts) list (admin sees all, worker sees own)."""
+    try:
+        page = max(int(request.args.get("page", 1)), 1)
+    except (ValueError, TypeError):
+        page = 1
+
+    res = report_service.query_payments_page(
+        current_user,
+        q=request.args.get("q", ""),
+        method=request.args.get("method", ""),
+        date_from=request.args.get("date_from", ""),
+        date_to=request.args.get("date_to", ""),
+        page=page,
+        per_page=25,
+    )
+    return render_template(
+        "payments_list.html",
+        user=current_user,
+        is_admin_view=(current_user.role == "admin"),
+        list_endpoint="admin.payments_list",
+        filters={
+            "q": request.args.get("q", ""),
+            "method": request.args.get("method", ""),
+            "date_from": request.args.get("date_from", ""),
+            "date_to": request.args.get("date_to", ""),
+        },
+        **res,
+    )
 
 
 @admin_bp.route("/receipts")
 @login_required
 @admin_required
 def receipts_list():
-    receipts = list(Receipt.objects.order_by('-payment_date'))
-    return render_template("receipts_list.html", user=current_user, receipts=receipts)
+    """Legacy /receipts URL serving the unified payments list."""
+    return payments_list()
+
+
+# --------------------------------------------------------------------------
+# Activity Log (W16) + legacy /document-logs & /logs redirects
+# --------------------------------------------------------------------------
+@admin_bp.route("/activity")
+@login_required
+@admin_required
+def activity_log():
+    try:
+        page = max(int(request.args.get("page", 1)), 1)
+    except (ValueError, TypeError):
+        page = 1
+
+    actor_id = request.args.get("actor", "")
+    action_type = request.args.get("type", "")
+    date_from = request.args.get("date_from", "")
+    date_to = request.args.get("date_to", "")
+
+    res = report_service.query_activity_page(
+        actor_id=actor_id,
+        action_type=action_type,
+        date_from=date_from,
+        date_to=date_to,
+        page=page,
+        per_page=25,
+    )
+    actors = list(User.objects().only("id", "full_name", "worker_id").order_by("full_name"))
+    return render_template(
+        "activity_log.html",
+        user=current_user,
+        actors=actors,
+        filters={
+            "actor": actor_id,
+            "type": action_type,
+            "date_from": date_from,
+            "date_to": date_to,
+        },
+        **res,
+    )
+
+
+@admin_bp.route("/document-logs")
+@login_required
+@admin_required
+def document_logs():
+    return redirect(url_for("admin.activity_log"))
+
+
+@admin_bp.route("/logs")
+@login_required
+@admin_required
+def logs():
+    return redirect(url_for("admin.activity_log"))
+
+
+# --------------------------------------------------------------------------
+# Team (W14) — merges User Management + Password Resets as tabs
+# --------------------------------------------------------------------------
+def _cleanup_expired_codes() -> None:
+    """Clear expired unused activation/reset codes and close stale requests."""
+    now = utcnow_aware()
+    users_with_codes = User.objects(activation_code_hash__ne=None)
+    for u in users_with_codes:
+        exp = ensure_aware(u.activation_expires_at)
+        if not exp or exp < now:
+            u.clear_activation_code()
+            u.save()
+            PasswordResetRequest.objects(user_id=u.id, status="approved").delete()
+
+
+def _render_team_page(active_tab: str = "members"):
+    _cleanup_expired_codes()
+    all_users = list(User.objects().order_by("full_name"))
+    inv_stats = report_service.get_user_invoice_stats()
+    users_data = []
+    for u in all_users:
+        st = inv_stats.get(str(u.id), {})
+        users_data.append({
+            "user": u,
+            "invoice_count": st.get("invoice_count", 0),
+            "revenue_minor": st.get("revenue_minor", 0),
+        })
+
+    requests_list = list(
+        PasswordResetRequest.objects(status__in=["pending", "approved"]).order_by("-date_requested")
+    )
+    stats = {
+        "total_users": len(all_users),
+        "active_users": sum(1 for u in all_users if u.status == "active"),
+        "invited_users": sum(1 for u in all_users if u.status == "invited"),
+        "pending_requests": sum(1 for r in requests_list if r.status == "pending"),
+    }
+    last_code = session.pop("last_issued_code", None)
+    return render_template(
+        "team.html",
+        user=current_user,
+        active_tab=active_tab,
+        users=users_data,
+        requests=requests_list,
+        stats=stats,
+        last_issued_code=last_code,
+    )
 
 
 @admin_bp.route("/team")
 @login_required
 @admin_required
 def team_list():
-    workers = list(User.objects(role="worker"))
-    return render_template("team_list.html", user=current_user, workers=workers)
+    tab = request.args.get("tab", "members")
+    if tab not in ("members", "requests"):
+        tab = "members"
+    return _render_team_page(active_tab=tab)
 
 
-# --------------------------------------------------------------------------
-# Document Logs
-# --------------------------------------------------------------------------
-@admin_bp.route("/document-logs")
-@login_required
-@admin_required
-def document_logs():
-    """Combined view of invoices and receipts with filtering."""
-    doc_type = request.args.get("type", "all")
-    date_from = request.args.get("date_from") or request.args.get("start_date") or ""
-    date_to = request.args.get("date_to") or request.args.get("end_date") or ""
-    worker_filter = request.args.get("worker") or request.args.get("worker_id") or ""
-    status = request.args.get("status", "")
-    try:
-        page = max(int(request.args.get("page", 1)), 1)
-    except (ValueError, TypeError):
-        page = 1
-    per_page = 15
-
-    # Build invoice query
-    inv_query = Invoice.objects()
-    if worker_filter:
-        try:
-            inv_query = inv_query.filter(user_id=worker_filter)
-        except Exception:
-            pass
-    if status:
-        inv_query = inv_query.filter(status=status)
-    if date_from:
-        try:
-            df = datetime.strptime(date_from, "%Y-%m-%d")
-            inv_query = inv_query.filter(date_created__gte=df)
-        except ValueError:
-            pass
-    if date_to:
-        try:
-            dt = datetime.strptime(date_to, "%Y-%m-%d").replace(hour=23, minute=59, second=59, microsecond=999999)
-            inv_query = inv_query.filter(date_created__lte=dt)
-        except ValueError:
-            pass
-
-    # Build receipt query
-    rec_query = Receipt.objects()
-    if worker_filter:
-        try:
-            worker_inv_ids = [
-                i.id for i in Invoice.objects(user_id=worker_filter).only('id')
-            ]
-            rec_query = rec_query.filter(invoice_id__in=worker_inv_ids)
-        except Exception:
-            pass
-    if status and status == "Pending":
-        # Receipts only exist for paid invoices
-        rec_query = rec_query.filter(id__exists=False)
-    if date_from:
-        try:
-            df = datetime.strptime(date_from, "%Y-%m-%d")
-            rec_query = rec_query.filter(payment_date__gte=df)
-        except ValueError:
-            pass
-    if date_to:
-        try:
-            dt = datetime.strptime(date_to, "%Y-%m-%d").replace(hour=23, minute=59, second=59, microsecond=999999)
-            rec_query = rec_query.filter(payment_date__lte=dt)
-        except ValueError:
-            pass
-
-    invoices = (
-        list(inv_query.order_by('-date_created'))
-        if doc_type in ("all", "invoice")
-        else []
-    )
-    receipts = (
-        list(rec_query.order_by('-payment_date'))
-        if doc_type in ("all", "receipt")
-        else []
-    )
-
-    documents: list[dict] = []
-    for inv in invoices:
-        documents.append(
-            {
-                "type": "invoice",
-                "id": str(inv.id),
-                "doc_number": inv.invoice_number or f"INV-{str(inv.id)[:8]}",
-                "client_name": inv.client_name,
-                "amount": inv.amount,
-                "date": inv.date_created,
-                "status": inv.status,
-                "creator": User.objects(id=inv.user_id).first(),
-            }
-        )
-    for rec in receipts:
-        inv = Invoice.objects(id=rec.invoice_id).first()
-        creator = User.objects(id=inv.user_id).first() if inv else None
-        documents.append(
-            {
-                "type": "receipt",
-                "id": str(rec.id),
-                "doc_number": rec.receipt_number,
-                "client_name": inv.client_name if inv else "—",
-                "amount": rec.amount_paid,
-                "date": rec.payment_date,
-                "status": "Completed",
-                "creator": creator,
-                "invoice_id": str(inv.id) if inv else None,
-            }
-        )
-
-    documents.sort(key=lambda x: x["date"] or datetime.min, reverse=True)
-
-    total_count = len(documents)
-    total_pages = (total_count + per_page - 1) // per_page
-    start = (page - 1) * per_page
-    documents = documents[start : start + per_page]
-
-    return render_template(
-        "document_logs.html",
-        user=current_user,
-        documents=documents,
-        invoices=list(Invoice.objects()),
-        receipts=list(Receipt.objects()),
-        workers=list(User.objects()),
-        total_count=total_count,
-        total_pages=total_pages,
-        current_page=page,
-        current_type=doc_type,
-        current_date_from=date_from,
-        current_date_to=date_to,
-        current_worker=worker_filter,
-        current_status=status,
-    )
-
-
-# --------------------------------------------------------------------------
-# User Management
-# --------------------------------------------------------------------------
 @admin_bp.route("/user-management")
 @login_required
 @admin_required
 def user_management():
-    all_users = list(User.objects())
-    users_data = []
+    return _render_team_page(active_tab="members")
 
-    for u in all_users:
-        user_invoices = list(Invoice.objects(user_id=u.id))
-        users_data.append(
-            {
-                "user": u,
-                "invoice_count": len(user_invoices),
-                "revenue": sum(i.amount for i in user_invoices if i.status == "Paid"),
-            }
-        )
 
-    stats = {
-        "total_users": len(all_users),
-        "admins": sum(1 for u in all_users if u.role == "admin"),
-        "workers": sum(1 for u in all_users if u.role == "worker"),
-        "total_invoices": Invoice.objects.count(),
-    }
-
-    return render_template(
-        "user_management.html", user=current_user, users=users_data, stats=stats
-    )
+@admin_bp.route("/password-requests")
+@login_required
+@admin_required
+def password_requests():
+    return _render_team_page(active_tab="requests")
 
 
 @admin_bp.route("/edit-user/<user_id>", methods=["GET", "POST"])
@@ -274,10 +291,11 @@ def edit_user(user_id):
     except Exception:
         user_to_edit = None
     if not user_to_edit:
-        flash("User not found.")
-        return redirect(url_for("admin.user_management"))
+        flash("User not found.", "error")
+        return redirect(url_for("admin.team_list"))
 
     if request.method == "POST":
+        old_role = user_to_edit.role
         user_to_edit.full_name = request.form.get("full_name", user_to_edit.full_name).strip()
         user_to_edit.position = request.form.get("position", "").strip() or None
         user_to_edit.location = request.form.get("location", "").strip() or None
@@ -303,10 +321,72 @@ def edit_user(user_id):
             user_to_edit.set_password(new_password)
 
         user_to_edit.save()
+        if old_role != user_to_edit.role:
+            audit_log(
+                current_user,
+                "user.role_changed",
+                "user",
+                user_to_edit.id,
+                f"Changed role of {user_to_edit.full_name} ({user_to_edit.worker_id}) from {old_role} to {user_to_edit.role}",
+            )
         flash("User updated successfully")
-        return redirect(url_for("admin.user_management"))
+        return redirect(url_for("admin.team_list"))
 
     return render_template("edit_user.html", user=current_user, edit_user=user_to_edit)
+
+
+@admin_bp.route("/deactivate-user/<user_id>", methods=["POST"])
+@login_required
+@admin_required
+def deactivate_user(user_id):
+    try:
+        target = User.objects(id=user_id).first()
+    except Exception:
+        target = None
+    if not target:
+        flash("User not found.", "error")
+        return redirect(url_for("admin.team_list"))
+    if str(target.id) == str(current_user.id):
+        flash("You cannot deactivate your own account.", "error")
+        return redirect(url_for("admin.team_list"))
+
+    target.status = "deactivated"
+    target.clear_activation_code()
+    target.save()
+    audit_log(
+        current_user,
+        "user.deactivated",
+        "user",
+        target.id,
+        f"Deactivated team member {target.full_name} ({target.worker_id})",
+    )
+    flash(f"{target.full_name} has been deactivated.")
+    return redirect(url_for("admin.team_list"))
+
+
+@admin_bp.route("/reactivate-user/<user_id>", methods=["POST"])
+@login_required
+@admin_required
+def reactivate_user(user_id):
+    try:
+        target = User.objects(id=user_id).first()
+    except Exception:
+        target = None
+    if not target:
+        flash("User not found.", "error")
+        return redirect(url_for("admin.team_list"))
+
+    target.status = "active" if target.password_hash else "invited"
+    target.save()
+    audit_log(
+        current_user,
+        "user.reactivated",
+        "user",
+        target.id,
+        f"Reactivated team member {target.full_name} ({target.worker_id})",
+    )
+    flash(f"{target.full_name} has been reactivated.")
+    return redirect(url_for("admin.team_list"))
 
 
 @admin_bp.route("/delete-user/<user_id>", methods=["POST"])
@@ -319,259 +399,220 @@ def delete_user(user_id):
         user_to_delete = None
 
     if not user_to_delete:
-        flash("User not found.")
-        return redirect(url_for("admin.user_management"))
+        flash("User not found.", "error")
+        return redirect(url_for("admin.team_list"))
 
     if str(user_to_delete.id) == str(current_user.id):
-        flash("You cannot delete your own account.")
+        flash("You cannot delete your own account.", "error")
         return redirect(url_for("admin.edit_user", user_id=user_id))
+
+    # B8: Never hard-delete users who own documents; soft-deactivate instead.
+    if Invoice.objects(user_id=user_to_delete.id).count() > 0:
+        user_to_delete.status = "deactivated"
+        user_to_delete.clear_activation_code()
+        user_to_delete.save()
+        audit_log(
+            current_user,
+            "user.deactivated",
+            "user",
+            user_to_delete.id,
+            f"Deactivated {user_to_delete.full_name} ({user_to_delete.worker_id}) because they own invoices",
+        )
+        flash(f"{user_to_delete.full_name} owns invoices and was deactivated instead of deleted.")
+        return redirect(url_for("admin.team_list"))
 
     user_name = user_to_delete.full_name
     user_to_delete.delete()
     flash(f"User {user_name} has been deleted successfully.")
-    return redirect(url_for("admin.user_management"))
-
+    return redirect(url_for("admin.team_list"))
 
 
 # --------------------------------------------------------------------------
-# Reports
+# Reports (W13)
 # --------------------------------------------------------------------------
 @admin_bp.route("/reports")
 @login_required
 @admin_required
 def reports():
-    """Financial analytics with chart data."""
-    selected_year = request.args.get("year", str(datetime.utcnow().year))
-    selected_month = request.args.get("month", "")
+    """Financial analytics with aggregation pipelines and receivables ageing."""
+    now = utcnow_aware()
+    try:
+        selected_year = int(request.args.get("year") or now.year)
+    except (ValueError, TypeError):
+        selected_year = now.year
 
-    all_invoices = list(Invoice.objects.order_by('-date_created'))
-    all_receipts = list(Receipt.objects())
+    raw_month = (request.args.get("month") or "").strip()
+    selected_month = None
+    if raw_month:
+        try:
+            m = int(raw_month)
+            if 1 <= m <= 12:
+                selected_month = m
+        except (ValueError, TypeError):
+            selected_month = None
 
-    available_years = sorted(
-        {i.date_created.year for i in all_invoices if i.date_created}, reverse=True
-    ) or [datetime.utcnow().year]
-
-    year_invoices = [
-        i for i in all_invoices if i.date_created and i.date_created.year == int(selected_year)
-    ]
-    month_invoices = (
-        [i for i in year_invoices if i.date_created.month == int(selected_month)]
-        if selected_month
-        else year_invoices
-    )
-
-    paid = [i for i in month_invoices if i.status == "Paid"]
-    pending = [i for i in month_invoices if i.status == "Pending"]
-
-    total_revenue = sum(i.amount for i in paid)
-    total_pending = sum(i.amount for i in pending)
-
-    # Monthly breakdown
-    monthly_data = defaultdict(lambda: {"revenue": 0, "count": 0, "paid": 0, "pending": 0})
-    for inv in year_invoices:
-        if inv.date_created:
-            mk = inv.date_created.strftime("%b")
-            monthly_data[mk]["count"] += 1
-            if inv.status == "Paid":
-                monthly_data[mk]["revenue"] += inv.amount
-                monthly_data[mk]["paid"] += 1
-            else:
-                monthly_data[mk]["pending"] += 1
-
-    month_names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-
-    # Daily breakdown (when a month is selected)
-    daily_labels: list = []
-    daily_revenue: list = []
-    daily_counts: list = []
-    if selected_month:
-        dim = calendar.monthrange(int(selected_year), int(selected_month))[1]
-        dd = defaultdict(lambda: {"revenue": 0, "count": 0})
-        for inv in month_invoices:
-            if inv.date_created:
-                dd[inv.date_created.day]["count"] += 1
-                if inv.status == "Paid":
-                    dd[inv.date_created.day]["revenue"] += inv.amount
-        daily_labels = list(range(1, dim + 1))
-        daily_revenue = [dd[d]["revenue"] for d in daily_labels]
-        daily_counts = [dd[d]["count"] for d in daily_labels]
-
-    # Yearly breakdown
-    yearly_data = defaultdict(lambda: {"revenue": 0, "count": 0})
-    for inv in all_invoices:
-        if inv.date_created:
-            yearly_data[inv.date_created.year]["count"] += 1
-            if inv.status == "Paid":
-                yearly_data[inv.date_created.year]["revenue"] += inv.amount
-
-    yearly_labels = sorted(yearly_data.keys())
-    cur_rev = yearly_data.get(int(selected_year), {}).get("revenue", 0)
-    prev_rev = yearly_data.get(int(selected_year) - 1, {}).get("revenue", 0)
-    revenue_growth = round(((cur_rev - prev_rev) / prev_rev) * 100, 1) if prev_rev else 0
-
-    # Top workers
-    workers = list(User.objects())
-    worker_stats = []
-    for w in workers:
-        w_invs = [i for i in month_invoices if i.user_id == w.id]
-        if w_invs:
-            worker_stats.append(
-                {
-                    "user": w,
-                    "full_name": w.full_name,
-                    "image_path": w.image_path,
-                    "revenue": sum(i.amount for i in w_invs if i.status == "Paid"),
-                    "invoice_count": len(w_invs),
-                }
-            )
-    worker_stats.sort(key=lambda x: x["revenue"], reverse=True)
-
-    now = datetime.utcnow()
-    report = {
-        "total_revenue": total_revenue,
-        "total_pending": total_pending,
-        "pending_amount": total_pending,
-        "total_invoices": len(month_invoices),
-        "total_receipts": len(all_receipts),
-        "average_invoice": total_revenue / len(paid) if paid else 0,
-        "avg_invoice": total_revenue / len(paid) if paid else 0,
-        "status_counts": {
-            "Paid": len(paid),
-            "Pending": len(pending),
-            "Overdue": sum(1 for i in month_invoices if i.status == "Overdue"),
-        },
-        "paid_invoices": len(paid),
-        "pending_invoices": len(pending),
-        "unique_clients": len({i.client_name for i in month_invoices}),
-        "invoices_this_month": sum(
-            1 for i in all_invoices
-            if i.date_created and i.date_created.month == now.month and i.date_created.year == now.year
-        ),
-        "revenue_growth": revenue_growth,
-    }
-
+    data = report_service.get_reports_data(selected_year, selected_month)
     return render_template(
         "reports.html",
         user=current_user,
-        report=report,
-        top_workers=worker_stats[:5],
-        recent_invoices=month_invoices[:10],
-        selected_year=selected_year,
-        selected_month=selected_month,
-        available_years=available_years,
-        monthly_labels=json.dumps(month_names),
-        monthly_revenue=json.dumps([monthly_data[m]["revenue"] for m in month_names]),
-        monthly_counts=json.dumps([monthly_data[m]["count"] for m in month_names]),
-        monthly_paid=json.dumps([monthly_data[m]["paid"] for m in month_names]),
-        monthly_pending=json.dumps([monthly_data[m]["pending"] for m in month_names]),
-        daily_labels=json.dumps(daily_labels),
-        daily_revenue=json.dumps(daily_revenue),
-        daily_counts=json.dumps(daily_counts),
-        yearly_labels=json.dumps(list(yearly_labels)),
-        yearly_revenue=json.dumps([yearly_data[y]["revenue"] for y in yearly_labels]),
-        yearly_counts=json.dumps([yearly_data[y]["count"] for y in yearly_labels]),
+        data=data,
+        monthly_labels=json.dumps(data["charts"]["month_names"]),
+        monthly_invoiced=json.dumps(data["charts"]["monthly_invoiced"]),
+        monthly_collected=json.dumps(data["charts"]["monthly_collected"]),
+        ageing_labels=json.dumps(data["charts"]["ageing_labels"]),
+        ageing_values=json.dumps(data["charts"]["ageing_values"]),
     )
 
 
 # --------------------------------------------------------------------------
-# Settings
+# Settings (W15)
 # --------------------------------------------------------------------------
-@admin_bp.route("/settings")
+@admin_bp.route("/settings", methods=["GET", "POST"])
 @login_required
 @admin_required
 def settings():
+    from app.services.settings_service import get_settings, update_settings_from_form
+    from app.services.numbering import peek_next_invoice_number
+
+    if request.method == "POST":
+        update_settings_from_form(request.form, request.files)
+        audit_log(
+            current_user,
+            "settings.updated",
+            "settings",
+            summary="Updated business and invoicing settings",
+        )
+        flash("Settings saved.")
+        tab = request.form.get("tab") or "business"
+        return redirect(url_for("admin.settings", tab=tab))
+
+    settings_doc = get_settings()
+    cloudinary_ok = bool(
+        current_app.config.get("CLOUDINARY_CLOUD_NAME")
+        and current_app.config.get("CLOUDINARY_API_KEY")
+        and current_app.config.get("CLOUDINARY_API_SECRET")
+    )
+    email_provider = (
+        "sendgrid"
+        if (current_app.config.get("SENDGRID_API_KEY") or "").strip()
+        else ("smtp" if (current_app.config.get("MAIL_SERVER") or "").strip() else "dry_run")
+    )
     system_info = {
         "total_invoices": Invoice.objects.count(),
         "total_receipts": Receipt.objects.count(),
         "total_users": User.objects.count(),
+        "cloudinary_configured": cloudinary_ok,
+        "email_provider": email_provider,
+        "db_connected": bool(current_app.config.get("DB_INITIALIZED")),
+        "next_invoice_number": peek_next_invoice_number(),
     }
-    return render_template("settings.html", user=current_user, system_info=system_info)
+    active_tab = request.args.get("tab", "business")
+    return render_template(
+        "settings.html",
+        user=current_user,
+        system_info=system_info,
+        settings_doc=settings_doc,
+        active_tab=active_tab,
+    )
 
 
 # --------------------------------------------------------------------------
-# Logs
+# Password Reset Request Management & 6-Digit One-Time Code Generation
 # --------------------------------------------------------------------------
-@admin_bp.route("/logs")
-@login_required
-@admin_required
-def logs():
-    return redirect(url_for("admin.document_logs"))
-
-
-# --------------------------------------------------------------------------
-# Password Reset Request Management & 4-Digit OTP Generation
-# --------------------------------------------------------------------------
-@admin_bp.route("/password-requests")
-@login_required
-@admin_required
-def password_requests():
-    """Admin view for managing all employee password reset requests."""
-    requests_list = list(PasswordResetRequest.objects().order_by("-date_requested"))
-    return render_template("password_requests.html", user=current_user, requests=requests_list)
+def _issue_six_digit_code(target_user: User) -> str:
+    """Generate and store a hashed 6-digit single-use code (48 h TTL)."""
+    code = f"{secrets.randbelow(900000) + 100000}"
+    ttl_hours = current_app.config.get("ACTIVATION_CODE_TTL_HOURS", 48)
+    expires_at = utcnow_aware() + timedelta(hours=ttl_hours)
+    target_user.set_activation_code(code, expires_at)
+    target_user.must_reset_password = True
+    target_user.save()
+    return code
 
 
 @admin_bp.route("/generate-otp/<request_id>", methods=["POST"])
 @login_required
 @admin_required
 def generate_otp(request_id):
-    """Generate a 4-digit one-time code for a requested password reset."""
+    """Generate a 6-digit hashed one-time code for a requested password reset."""
     req = PasswordResetRequest.objects(id=request_id).first()
     if not req:
-        flash("Password reset request not found.")
-        return redirect(request.referrer or url_for("admin.dashboard"))
+        flash("Password reset request not found.", "error")
+        return redirect(request.referrer or url_for("admin.team_list", tab="requests"))
 
-    user = User.objects(id=req.user_id).first()
-    if not user:
-        flash("Target employee account not found.")
-        return redirect(request.referrer or url_for("admin.dashboard"))
+    target_user = User.objects(id=req.user_id).first()
+    if not target_user or target_user.status == "deactivated":
+        flash("Target employee account not found or deactivated.", "error")
+        return redirect(request.referrer or url_for("admin.team_list", tab="requests"))
 
-    # Generate cryptographically secure 4-digit code (1000 - 9999)
-    otp_code = f"{secrets.randbelow(9000) + 1000}"
+    code = _issue_six_digit_code(target_user)
 
-    user.reset_otp = otp_code
-    user.must_reset_password = True
-    user.save()
-
-    req.otp_code = otp_code
+    req.otp_code = None  # Never store plaintext code
     req.status = "approved"
-    req.date_approved = datetime.utcnow()
+    req.date_approved = utcnow_aware()
     req.save()
 
-    flash(f"One-Time Code for {user.full_name} ({user.worker_id}): [{otp_code}]. Inform the employee to use this code to sign in and set their new password.")
-    return redirect(request.referrer or url_for("admin.dashboard"))
+    AuditLog(
+        actor_id=current_user.id,
+        action="user.reset_code_issued",
+        entity_type="user",
+        entity_id=target_user.id,
+        summary=f"Issued 6-digit reset code for {target_user.full_name} ({target_user.worker_id})",
+    ).save()
+
+    session["last_issued_code"] = {
+        "full_name": target_user.full_name,
+        "worker_id": target_user.worker_id,
+        "code": code,
+        "kind": "reset",
+    }
+    flash(
+        f"One-Time Code for {target_user.full_name} ({target_user.worker_id}): {code}. Valid for 48 hours and shown once."
+    )
+    return redirect(request.referrer or url_for("admin.team_list", tab="requests"))
 
 
 @admin_bp.route("/generate-user-otp/<user_id>", methods=["POST"])
 @login_required
 @admin_required
 def generate_user_otp(user_id):
-    """Directly generate a 4-digit reset code for an employee from user management."""
-    user = User.objects(id=user_id).first()
-    if not user:
-        flash("User not found.")
-        return redirect(request.referrer or url_for("admin.user_management"))
+    """Directly generate a 6-digit activation/reset code for an employee."""
+    target_user = User.objects(id=user_id).first()
+    if not target_user or target_user.status == "deactivated":
+        flash("User not found or deactivated.", "error")
+        return redirect(request.referrer or url_for("admin.team_list"))
 
-    # Generate cryptographically secure 4-digit code (1000 - 9999)
-    otp_code = f"{secrets.randbelow(9000) + 1000}"
+    code = _issue_six_digit_code(target_user)
 
-    user.reset_otp = otp_code
-    user.must_reset_password = True
-    user.save()
-
-    # Create/update active request record
-    req = PasswordResetRequest(
-        user_id=user.id,
-        worker_id=user.worker_id,
-        full_name=user.full_name,
-        otp_code=otp_code,
+    PasswordResetRequest.objects(user_id=target_user.id).delete()
+    PasswordResetRequest(
+        user_id=target_user.id,
+        worker_id=target_user.worker_id,
+        full_name=target_user.full_name,
+        otp_code=None,
         status="approved",
-        date_requested=datetime.utcnow(),
-        date_approved=datetime.utcnow(),
-    )
-    req.save()
+        date_requested=utcnow_aware(),
+        date_approved=utcnow_aware(),
+    ).save()
 
-    flash(f"One-Time Code generated for {user.full_name} ({user.worker_id}): [{otp_code}]. The employee can now log in with this 4-digit code.")
-    return redirect(request.referrer or url_for("admin.user_management"))
+    AuditLog(
+        actor_id=current_user.id,
+        action="user.reset_code_issued",
+        entity_type="user",
+        entity_id=target_user.id,
+        summary=f"Issued 6-digit code for {target_user.full_name} ({target_user.worker_id})",
+    ).save()
+
+    session["last_issued_code"] = {
+        "full_name": target_user.full_name,
+        "worker_id": target_user.worker_id,
+        "code": code,
+        "kind": "reset",
+    }
+    flash(
+        f"One-Time Code for {target_user.full_name} ({target_user.worker_id}): {code}. Valid for 48 hours and shown once."
+    )
+    return redirect(request.referrer or url_for("admin.team_list"))
 
 
 @admin_bp.route("/cancel-otp/<request_id>", methods=["POST"])
@@ -581,15 +622,12 @@ def cancel_otp(request_id):
     """Cancel or dismiss an employee's password reset request."""
     req = PasswordResetRequest.objects(id=request_id).first()
     if req:
-        user = User.objects(id=req.user_id).first()
-        if user and user.reset_otp == req.otp_code:
-            user.reset_otp = None
-            user.must_reset_password = False
-            user.save()
-        req.status = "cancelled"
-        req.save()
-        flash(f"Password reset request for {req.full_name} has been cancelled.")
+        target_user = User.objects(id=req.user_id).first()
+        if target_user:
+            target_user.clear_activation_code()
+            target_user.must_reset_password = False
+            target_user.save()
+        req.delete()
+        flash(f"Password reset request for {req.full_name or req.worker_id} has been dismissed.")
 
-    return redirect(request.referrer or url_for("admin.dashboard"))
-
-
+    return redirect(request.referrer or url_for("admin.team_list", tab="requests"))

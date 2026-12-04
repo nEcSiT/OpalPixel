@@ -1,0 +1,255 @@
+{% extends "base.html" %}
+{% from "components/ui.html" import status_pill, stat_card, page_header %}
+
+{% block title %}Dashboard — {{ company.name }}{% endblock %}
+
+{% block content %}
+{% set kpis = data.kpis %}
+
+{% call page_header("Welcome back, " ~ (current_user.full_name.split()[0] if current_user.full_name else 'there'), "Overview of your invoicing and payments" if not is_admin_view else "Business overview across invoices, payments, and customers") %}
+  <a href="{{ url_for('invoices.create') }}" class="btn-primary">
+    <span class="material-symbols-outlined text-[18px]">add</span>
+    <span>New invoice</span>
+  </a>
+{% endcall %}
+
+<!-- KPI Strip -->
+<div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+  {{ stat_card(
+    "Outstanding",
+    kpis.outstanding_minor|money,
+    kpis.outstanding_count ~ " open invoice" ~ ("" if kpis.outstanding_count == 1 else "s")
+  ) }}
+  {{ stat_card(
+    "Overdue",
+    kpis.overdue_minor|money,
+    kpis.overdue_count ~ " invoice" ~ ("" if kpis.overdue_count == 1 else "s") ~ " past due",
+    accent_warning=(kpis.overdue_count > 0)
+  ) }}
+  {% set pct_label = ("▲ " ~ kpis.paid_month_pct ~ "% vs last mo") if (kpis.paid_month_pct is not none and kpis.paid_month_pct >= 0) else (("▼ " ~ (kpis.paid_month_pct|abs) ~ "% vs last mo") if kpis.paid_month_pct is not none else "This month's receipts") %}
+  {{ stat_card(
+    "Paid (month)",
+    kpis.paid_month_minor|money,
+    pct_label
+  ) }}
+  {{ stat_card(
+    "Deposits due",
+    kpis.deposits_due_minor|money,
+    kpis.deposits_due_count ~ " awaiting deposit"
+  ) }}
+</div>
+
+<!-- Chart + Needs Attention -->
+<div class="grid lg:grid-cols-3 gap-6 mb-6">
+  <section class="lg:col-span-2 card p-5" x-data="{ mode: 'collected' }">
+    <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+      <div>
+        <h2 class="text-base font-semibold text-ink-900 dark:text-white">Revenue — last 12 months</h2>
+        <p class="text-xs text-ink-500">Monthly cash collected vs invoiced totals</p>
+      </div>
+      <div class="inline-flex rounded-[10px] border border-ink-300/70 dark:border-darkborder p-0.5 bg-paper dark:bg-darkbg text-xs">
+        <button type="button" @click="mode = 'collected'; window.updateDashChart('collected')"
+                :class="mode === 'collected' ? 'bg-white dark:bg-darkcard text-ink-900 dark:text-white shadow-sm' : 'text-ink-500'"
+                class="px-3 py-1.5 rounded-[8px] font-medium transition-colors">Paid</button>
+        <button type="button" @click="mode = 'invoiced'; window.updateDashChart('invoiced')"
+                :class="mode === 'invoiced' ? 'bg-white dark:bg-darkcard text-ink-900 dark:text-white shadow-sm' : 'text-ink-500'"
+                class="px-3 py-1.5 rounded-[8px] font-medium transition-colors">Invoiced</button>
+      </div>
+    </div>
+    <div class="h-64">
+      <canvas id="dashRevenueChart"></canvas>
+    </div>
+  </section>
+
+  <section class="card p-5 flex flex-col">
+    <div class="flex items-center justify-between mb-4">
+      <h2 class="text-base font-semibold text-ink-900 dark:text-white">Needs attention</h2>
+      {% if data.attention.drafts_count > 0 %}
+      <a href="{{ url_for('admin.invoices_list' if is_admin_view else 'worker.my_invoices', status='draft') }}"
+         class="text-xs font-medium text-opal-600 hover:underline">
+        {{ data.attention.drafts_count }} draft{{ '' if data.attention.drafts_count == 1 else 's' }}
+      </a>
+      {% endif %}
+    </div>
+
+    <div class="space-y-2.5 flex-1">
+      {% for item in data.attention.overdue %}
+      {% set inv = item.invoice %}
+      <a href="{{ url_for('invoices.view', invoice_id=inv.id) }}"
+         class="flex items-center justify-between gap-3 p-3 rounded-[10px] border border-[#B42318]/20 bg-[#FDE7E5]/40 dark:bg-[#B42318]/10 hover:border-[#B42318]/40 transition-colors">
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5 text-xs font-semibold text-[#B42318]">
+            <span class="material-symbols-outlined text-[15px]">warning</span>
+            <span class="font-mono">{{ inv.invoice_number }}</span>
+          </div>
+          <div class="text-xs text-ink-700 dark:text-[#ECEDEF] truncate mt-0.5">{{ inv.bill_to.name }}</div>
+          <div class="text-[11px] text-[#B42318]/90">Overdue {{ item.days_overdue }} day{{ '' if item.days_overdue == 1 else 's' }}</div>
+        </div>
+        <div class="text-right shrink-0">
+          <div class="text-xs font-semibold tabular-nums text-ink-900 dark:text-white">{{ inv.balance_minor|money }}</div>
+          <span class="text-[11px] font-medium text-opal-600">View →</span>
+        </div>
+      </a>
+      {% endfor %}
+
+      {% for inv in data.attention.deposits %}
+      <a href="{{ url_for('invoices.view', invoice_id=inv.id) }}"
+         class="flex items-center justify-between gap-3 p-3 rounded-[10px] border border-ink-300/60 dark:border-darkborder hover:bg-ink-100/60 dark:hover:bg-white/5 transition-colors">
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5 text-xs font-semibold text-ink-900 dark:text-white">
+            <span class="material-symbols-outlined text-[15px] text-[#B26A00]">schedule</span>
+            <span class="font-mono">{{ inv.invoice_number }}</span>
+          </div>
+          <div class="text-xs text-ink-500 truncate mt-0.5">{{ inv.bill_to.name }} · deposit unpaid</div>
+        </div>
+        <div class="text-right shrink-0">
+          <div class="text-xs font-semibold tabular-nums text-ink-900 dark:text-white">{{ inv.deposit_due_minor|money }}</div>
+          <span class="text-[11px] font-medium text-opal-600">Record →</span>
+        </div>
+      </a>
+      {% endfor %}
+
+      {% if not data.attention.overdue and not data.attention.deposits and data.attention.drafts_count == 0 %}
+      <div class="py-10 text-center text-xs text-ink-500">
+        <span class="material-symbols-outlined text-3xl text-opal-600 mb-1 block">task_alt</span>
+        Everything is up to date.
+      </div>
+      {% endif %}
+    </div>
+  </section>
+</div>
+
+<!-- Recent Invoices + Top Customers -->
+<div class="grid {% if is_admin_view %}lg:grid-cols-3{% endif %} gap-6">
+  <section class="{% if is_admin_view %}lg:col-span-2{% endif %} card overflow-hidden">
+    <div class="px-5 py-4 border-b border-ink-300/60 dark:border-darkborder flex items-center justify-between">
+      <h2 class="text-base font-semibold text-ink-900 dark:text-white">Recent invoices</h2>
+      <a href="{{ url_for('admin.invoices_list' if is_admin_view else 'worker.my_invoices') }}" class="text-xs font-medium text-opal-600 hover:underline">
+        View all →
+      </a>
+    </div>
+    <div class="overflow-x-auto">
+      <table class="w-full text-left text-sm">
+        <thead class="bg-paper dark:bg-white/5 text-[11px] font-semibold uppercase tracking-wider text-ink-500">
+          <tr>
+            <th class="px-5 py-3">Number</th>
+            <th class="px-5 py-3">Customer</th>
+            <th class="px-5 py-3 text-right">Total</th>
+            <th class="px-5 py-3 text-right">Balance</th>
+            <th class="px-5 py-3">Status</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-ink-300/50 dark:divide-darkborder">
+          {% for inv in data.recent_invoices %}
+          <tr class="hover:bg-ink-100/50 dark:hover:bg-white/5">
+            <td class="px-5 py-3 font-mono text-xs font-semibold">
+              <a href="{{ url_for('invoices.view', invoice_id=inv.id) }}" class="text-ink-900 dark:text-white hover:text-opal-600">
+                {{ inv.invoice_number }}
+              </a>
+            </td>
+            <td class="px-5 py-3 text-xs">
+              {% if inv.customer_id %}
+              <a href="{{ url_for('customers.profile', customer_id=inv.customer_id) }}" class="hover:text-opal-600 font-medium">{{ inv.bill_to.name }}</a>
+              {% else %}
+              {{ inv.bill_to.name }}
+              {% endif %}
+            </td>
+            <td class="px-5 py-3 text-right text-xs font-semibold tabular-nums">{{ inv.total_minor|money }}</td>
+            <td class="px-5 py-3 text-right text-xs tabular-nums text-ink-500">{{ inv.balance_minor|money }}</td>
+            <td class="px-5 py-3">{{ status_pill(inv.status, inv.is_overdue) }}</td>
+          </tr>
+          {% else %}
+          <tr>
+            <td colspan="5" class="px-5 py-10 text-center text-xs text-ink-500">
+              No invoices yet. <a href="{{ url_for('invoices.create') }}" class="text-opal-600 font-medium hover:underline">Create your first invoice</a>.
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  {% if is_admin_view %}
+  <section class="card p-5">
+    <div class="flex items-center justify-between mb-4">
+      <h2 class="text-base font-semibold text-ink-900 dark:text-white">Top customers (this year)</h2>
+      <a href="{{ url_for('customers.list_customers') }}" class="text-xs font-medium text-opal-600 hover:underline">All →</a>
+    </div>
+    <div class="space-y-3">
+      {% for row in data.top_customers %}
+      <a href="{{ url_for('customers.profile', customer_id=row.customer.id) }}"
+         class="flex items-center justify-between gap-3 py-2 border-b last:border-b-0 border-ink-100 dark:border-darkborder hover:opacity-80">
+        <div class="min-w-0">
+          <div class="text-sm font-medium text-ink-900 dark:text-white truncate">{{ row.customer.display_name }}</div>
+          <div class="text-[11px] text-ink-500">{{ row.count }} invoice{{ '' if row.count == 1 else 's' }}</div>
+        </div>
+        <div class="text-right shrink-0">
+          <div class="text-xs font-semibold tabular-nums text-ink-900 dark:text-white">{{ row.billed_minor|money }}</div>
+          <div class="text-[11px] text-ink-500 tabular-nums">Paid {{ row.paid_minor|money }}</div>
+        </div>
+      </a>
+      {% else %}
+      <p class="text-xs text-ink-500 py-8 text-center">No customer invoices this year yet.</p>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const ctx = document.getElementById('dashRevenueChart');
+  if (!ctx || typeof Chart === 'undefined') return;
+  const labels = {{ data.chart.labels|tojson }};
+  const collected = {{ data.chart.collected|tojson }};
+  const invoiced = {{ data.chart.invoiced|tojson }};
+  const currency = {{ company.currency_symbol|tojson }};
+
+  const chart = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [{
+        label: 'Paid',
+        data: collected,
+        backgroundColor: '#0E8F83',
+        borderRadius: 6,
+        maxBarThickness: 28,
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            label: (c) => `${c.dataset.label}: ${currency} ${Number(c.raw || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+          }
+        }
+      },
+      scales: {
+        x: { grid: { display: false } },
+        y: { beginAtZero: true, grid: { color: 'rgba(128,128,128,0.12)' } }
+      }
+    }
+  });
+
+  window.updateDashChart = function (mode) {
+    if (mode === 'invoiced') {
+      chart.data.datasets[0].label = 'Invoiced';
+      chart.data.datasets[0].data = invoiced;
+      chart.data.datasets[0].backgroundColor = '#7C6CF2';
+    } else {
+      chart.data.datasets[0].label = 'Paid';
+      chart.data.datasets[0].data = collected;
+      chart.data.datasets[0].backgroundColor = '#0E8F83';
+    }
+    chart.update();
+  };
+})();
+</script>
+{% endblock %}

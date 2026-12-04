@@ -1,17 +1,25 @@
 """
-API — Invoice CRUD and payment.
+API — Invoice CRUD, send, partial/full payments, and void endpoints.
 """
 
-import uuid
 from datetime import datetime
 
 from flask import jsonify, request
 
-from app.models import User, Invoice, InvoiceItem, Receipt
 from app.api import api_bp
-from app.api.auth import token_required, admin_token_required
+from app.api.auth import admin_token_required, token_required
 from app.api.schemas import serialize_invoice, serialize_receipt
-from app.services.invoice_service import generate_invoice_number
+from app.models import Invoice, Receipt, User
+from app.services import invoice_service
+from app.services.invoice_service import InvoiceValidationError
+from app.utils.money import to_minor
+from app.utils.permissions import (
+    can_delete_invoice,
+    can_edit_invoice,
+    can_record_payment,
+    can_view_invoice,
+    can_void_invoice,
+)
 
 
 def _get_invoice(invoice_id):
@@ -27,10 +35,6 @@ def _get_invoice(invoice_id):
 @api_bp.route("/invoices", methods=["GET"])
 @token_required
 def list_invoices(current_user: User):
-    """
-    Admins see all invoices; workers see only their own.
-    Optional query params: status, client_name, page, per_page.
-    """
     query = Invoice.objects()
 
     if current_user.role != "admin":
@@ -40,14 +44,21 @@ def list_invoices(current_user: User):
     if status:
         query = query.filter(status=status)
 
+    customer_id = request.args.get("customer_id")
+    if customer_id:
+        query = query.filter(customer_id=customer_id)
+
     client = request.args.get("client_name")
     if client:
         query = query.filter(client_name__icontains=client)
 
-    page = max(int(request.args.get("page", 1)), 1)
-    per_page = min(int(request.args.get("per_page", 25)), 100)
+    try:
+        page = max(int(request.args.get("page", 1)), 1)
+        per_page = min(max(int(request.args.get("per_page", 25)), 1), 100)
+    except (ValueError, TypeError):
+        page, per_page = 1, 25
 
-    query = query.order_by('-date_created')
+    query = query.order_by("-date_created")
     total = query.count()
     items = list(query.skip((page - 1) * per_page).limit(per_page))
     pages = max(1, (total + per_page - 1) // per_page)
@@ -70,7 +81,7 @@ def get_invoice(current_user: User, invoice_id):
     if not invoice:
         return jsonify({"error": "Invoice not found"}), 404
 
-    if current_user.role != "admin" and invoice.user_id != current_user.id:
+    if not can_view_invoice(current_user, invoice):
         return jsonify({"error": "Access denied"}), 403
 
     return jsonify(serialize_invoice(invoice, include_items=True))
@@ -82,72 +93,14 @@ def get_invoice(current_user: User, invoice_id):
 @api_bp.route("/invoices", methods=["POST"])
 @token_required
 def create_invoice(current_user: User):
-    """
-    JSON body:
-    {
-      "client_name": "...",
-      "client_email": "...",
-      "client_phone": "...",
-      "client_address": "...",
-      "due_date": "2026-03-01",
-      "tax_rate": 0,
-      "items": [
-        { "description": "...", "quantity": 1, "unit_price": 100.0 }
-      ]
-    }
-    """
     data = request.get_json(silent=True) or {}
-
-    client_name = (data.get("client_name") or "").strip()
-    if not client_name:
-        return jsonify({"error": "client_name is required"}), 400
-
-    items_data = data.get("items") or []
-    if not items_data:
-        return jsonify({"error": "At least one item is required"}), 400
-
-    due_date_str = data.get("due_date")
+    issue = str(data.get("status") or "").lower() != "draft"
     try:
-        due_date = datetime.strptime(due_date_str, "%Y-%m-%d") if due_date_str else datetime.utcnow()
-    except (ValueError, TypeError):
-        return jsonify({"error": "due_date must be YYYY-MM-DD format"}), 400
-
-    tax_rate = float(data.get("tax_rate", 0))
-
-    # Build line items
-    subtotal = 0.0
-    items: list[InvoiceItem] = []
-    for entry in items_data:
-        desc = (entry.get("description") or "").strip()
-        qty = int(entry.get("quantity", 0))
-        price = float(entry.get("unit_price", 0))
-        if not desc or qty <= 0 or price <= 0:
-            continue
-        line_total = qty * price
-        subtotal += line_total
-        items.append(InvoiceItem(description=desc, quantity=qty, unit_price=price, total=line_total))
-
-    if not items:
-        return jsonify({"error": "No valid items provided"}), 400
-
-    tax_amount = subtotal * (tax_rate / 100.0)
-    total_amount = subtotal + tax_amount
-
-    invoice = Invoice(
-        client_name=client_name,
-        client_email=(data.get("client_email") or "").strip() or None,
-        client_phone=(data.get("client_phone") or "").strip() or None,
-        client_address=(data.get("client_address") or "").strip() or None,
-        amount=total_amount,
-        tax_rate=tax_rate,
-        tax_amount=tax_amount,
-        due_date=due_date,
-        user_id=current_user.id,
-        status="Pending",
-        invoice_number=generate_invoice_number(due_date),
-        items=items,
-    )
-    invoice.save()
+        invoice = invoice_service.build_invoice(data, current_user, issue=issue)
+    except InvoiceValidationError as exc:
+        msg = str(exc)
+        code = 404 if "could not be found" in msg.lower() else 400
+        return jsonify({"error": msg}), code
 
     return jsonify(serialize_invoice(invoice, include_items=True)), 201
 
@@ -162,63 +115,28 @@ def update_invoice(current_user: User, invoice_id):
     if not invoice:
         return jsonify({"error": "Invoice not found"}), 404
 
-    if current_user.role != "admin" and invoice.user_id != current_user.id:
+    if not can_view_invoice(current_user, invoice):
         return jsonify({"error": "Access denied"}), 403
 
-    if invoice.status == "Paid":
-        return jsonify({"error": "Cannot edit a paid invoice"}), 400
+    if not can_edit_invoice(current_user, invoice):
+        return jsonify({"error": "Cannot edit an invoice that has payments or is voided"}), 400
 
     data = request.get_json(silent=True) or {}
+    target_status = (data.get("status") or "").strip().lower()
+    issue = target_status in ("sent", "pending") or (invoice.status or "").lower() != "draft"
 
-    if "client_name" in data:
-        invoice.client_name = (data["client_name"] or "").strip() or invoice.client_name
-    if "client_email" in data:
-        invoice.client_email = (data["client_email"] or "").strip() or None
-    if "client_phone" in data:
-        invoice.client_phone = (data["client_phone"] or "").strip() or None
-    if "client_address" in data:
-        invoice.client_address = (data["client_address"] or "").strip() or None
-    if "due_date" in data:
-        try:
-            invoice.due_date = datetime.strptime(data["due_date"], "%Y-%m-%d")
-        except (ValueError, TypeError):
-            return jsonify({"error": "due_date must be YYYY-MM-DD format"}), 400
+    try:
+        invoice = invoice_service.build_invoice(data, current_user, invoice=invoice, issue=issue)
+    except InvoiceValidationError as exc:
+        msg = str(exc)
+        code = 404 if "could not be found" in msg.lower() else 400
+        return jsonify({"error": msg}), code
 
-    # Replace items if provided
-    if "items" in data:
-        items_data = data["items"] or []
-        new_items: list[InvoiceItem] = []
-        subtotal = 0.0
-        tax_rate = float(data.get("tax_rate", invoice.tax_rate))
-        for entry in items_data:
-            desc = (entry.get("description") or "").strip()
-            qty = int(entry.get("quantity", 0))
-            price = float(entry.get("unit_price", 0))
-            if not desc or qty <= 0 or price <= 0:
-                continue
-            line_total = qty * price
-            subtotal += line_total
-            new_items.append(InvoiceItem(
-                description=desc, quantity=qty, unit_price=price, total=line_total,
-            ))
-
-        invoice.items = new_items
-        invoice.tax_rate = tax_rate
-        invoice.tax_amount = subtotal * (tax_rate / 100.0)
-        invoice.amount = subtotal + invoice.tax_amount
-    elif "tax_rate" in data:
-        # Recalculate with existing items
-        subtotal = sum(item.total for item in invoice.items)
-        invoice.tax_rate = float(data["tax_rate"])
-        invoice.tax_amount = subtotal * (invoice.tax_rate / 100.0)
-        invoice.amount = subtotal + invoice.tax_amount
-
-    invoice.save()
     return jsonify(serialize_invoice(invoice, include_items=True))
 
 
 # --------------------------------------------------------------------------
-# Delete invoice
+# Delete invoice (blocked once payments exist)
 # --------------------------------------------------------------------------
 @api_bp.route("/invoices/<invoice_id>", methods=["DELETE"])
 @token_required
@@ -227,21 +145,61 @@ def delete_invoice(current_user: User, invoice_id):
     if not invoice:
         return jsonify({"error": "Invoice not found"}), 404
 
-    if current_user.role != "admin" and invoice.user_id != current_user.id:
+    if not can_view_invoice(current_user, invoice):
         return jsonify({"error": "Access denied"}), 403
 
-    if invoice.status == "Paid":
-        return jsonify({"error": "Cannot delete a paid invoice"}), 400
+    has_payments = (invoice.paid_minor or 0) > 0 or Receipt.objects(invoice_id=invoice.id).count() > 0
+    if has_payments or (invoice.status or "").lower() in ("paid", "partial"):
+        return jsonify({"error": "Cannot delete an invoice with payments; void it instead"}), 400
 
-    # Also remove linked receipts
-    Receipt.objects(invoice_id=invoice.id).delete()
+    if not can_delete_invoice(current_user, invoice):
+        return jsonify({"error": "Access denied"}), 403
+
     invoice.delete()
     return jsonify({"message": "Invoice deleted"}), 200
 
 
 # --------------------------------------------------------------------------
-# Pay invoice → generate receipt
+# Send invoice (draft -> sent)
 # --------------------------------------------------------------------------
+@api_bp.route("/invoices/<invoice_id>/send", methods=["POST"])
+@token_required
+def send_invoice_api(current_user: User, invoice_id):
+    invoice = _get_invoice(invoice_id)
+    if not invoice:
+        return jsonify({"error": "Invoice not found"}), 404
+    if not can_view_invoice(current_user, invoice):
+        return jsonify({"error": "Access denied"}), 403
+    try:
+        invoice_service.issue_invoice(invoice, current_user)
+    except InvoiceValidationError as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify(serialize_invoice(invoice, include_items=True))
+
+
+# --------------------------------------------------------------------------
+# Void invoice (admin only)
+# --------------------------------------------------------------------------
+@api_bp.route("/invoices/<invoice_id>/void", methods=["POST"])
+@admin_token_required
+def void_invoice_api(current_user: User, invoice_id):
+    invoice = _get_invoice(invoice_id)
+    if not invoice:
+        return jsonify({"error": "Invoice not found"}), 404
+    if not can_void_invoice(current_user, invoice):
+        return jsonify({"error": "Invoice is already voided"}), 400
+    data = request.get_json(silent=True) or {}
+    try:
+        invoice_service.void_invoice(invoice, data.get("reason") or "", current_user)
+    except InvoiceValidationError as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify(serialize_invoice(invoice, include_items=True))
+
+
+# --------------------------------------------------------------------------
+# Record payment (partial or full) + legacy /pay endpoint
+# --------------------------------------------------------------------------
+@api_bp.route("/invoices/<invoice_id>/payments", methods=["POST"])
 @api_bp.route("/invoices/<invoice_id>/pay", methods=["POST"])
 @token_required
 def pay_invoice(current_user: User, invoice_id):
@@ -249,24 +207,47 @@ def pay_invoice(current_user: User, invoice_id):
     if not invoice:
         return jsonify({"error": "Invoice not found"}), 404
 
-    if current_user.role != "admin" and invoice.user_id != current_user.id:
+    if not can_view_invoice(current_user, invoice):
         return jsonify({"error": "Access denied"}), 403
 
-    if invoice.status == "Paid":
-        return jsonify({"error": "Invoice is already paid"}), 400
+    if not can_record_payment(current_user, invoice):
+        return jsonify({"error": "Invoice cannot accept payments"}), 400
 
-    invoice.status = "Paid"
-    invoice.save()
+    data = request.get_json(silent=True) or {}
+    if "amount_minor" in data and data["amount_minor"] is not None:
+        try:
+            amount_minor = int(data["amount_minor"])
+        except (ValueError, TypeError):
+            return jsonify({"error": "Invalid amount_minor"}), 400
+    elif "amount" in data and data["amount"] is not None:
+        try:
+            amount_minor = to_minor(data["amount"])
+        except ValueError:
+            return jsonify({"error": "Invalid amount"}), 400
+    else:
+        amount_minor = invoice.balance_minor
 
-    receipt = Receipt(
-        invoice_id=invoice.id,
-        amount_paid=invoice.amount,
-        receipt_number=f"REC-{uuid.uuid4().hex[:8].upper()}",
-    )
-    receipt.save()
+    pay_dt = None
+    if data.get("payment_date"):
+        try:
+            pay_dt = datetime.strptime(str(data["payment_date"]), "%Y-%m-%d")
+        except ValueError:
+            return jsonify({"error": "payment_date must be YYYY-MM-DD"}), 400
+
+    try:
+        receipt = invoice_service.record_payment(
+            invoice,
+            amount_minor,
+            data.get("method") or "momo",
+            data.get("reference") or "",
+            current_user,
+            payment_date=pay_dt,
+        )
+    except InvoiceValidationError as exc:
+        return jsonify({"error": str(exc)}), 400
 
     return jsonify({
-        "message": "Invoice paid",
+        "message": "Payment recorded",
         "invoice": serialize_invoice(invoice),
         "receipt": serialize_receipt(receipt),
     }), 200

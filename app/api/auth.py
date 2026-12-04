@@ -9,15 +9,20 @@ from __future__ import annotations
 
 from functools import wraps
 
-from flask import current_app, jsonify, request
-from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
+from flask import current_app, g, jsonify, request
+from flask_limiter.util import get_remote_address
+from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
+from werkzeug.security import check_password_hash, generate_password_hash
 
-from app.models import User
 from app.api import api_bp
 from app.api.schemas import serialize_user
+from app.extensions import limiter
+from app.models import User
+from app.utils.datetime_utils import utcnow_aware
 
 # Token lifetime in seconds (24 hours)
 TOKEN_MAX_AGE = 86400
+_DUMMY_HASH = generate_password_hash("opalpixel-api-timing-guard")
 
 
 def _get_serializer() -> URLSafeTimedSerializer:
@@ -31,16 +36,25 @@ def generate_token(user: User) -> str:
 
 
 def verify_token(token: str) -> User | None:
-    """Return the User for a valid token, or None."""
+    """Return the User for a valid active token, or None."""
     s = _get_serializer()
     try:
         data = s.loads(token, max_age=TOKEN_MAX_AGE)
     except (BadSignature, SignatureExpired):
         return None
     try:
-        return User.objects(id=data.get("uid")).first()
+        user = User.objects(id=data.get("uid")).first()
+        if user and user.status == "active":
+            return user
+        return None
     except Exception:
         return None
+
+
+def _api_worker_key() -> str:
+    data = request.get_json(silent=True) or {}
+    wid = (data.get("worker_id") or "").strip().upper()
+    return f"api_login_wid:{wid or 'empty'}"
 
 
 # ---------------------------------------------------------------------------
@@ -83,32 +97,48 @@ def admin_token_required(f):
 
 # ---------------------------------------------------------------------------
 # Routes
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------
 @api_bp.route("/auth/login", methods=["POST"])
+@limiter.limit(
+    "5 per 15 minutes",
+    key_func=get_remote_address,
+    deduct_when=lambda response: getattr(g, "api_login_failed", False),
+    methods=["POST"],
+)
+@limiter.limit(
+    "5 per 15 minutes",
+    key_func=_api_worker_key,
+    deduct_when=lambda response: getattr(g, "api_login_failed", False),
+    methods=["POST"],
+)
 def api_login():
     """
     Authenticate and receive a Bearer token.
 
-    JSON body: { "full_name": "...", "worker_id": "..." }
+    JSON body: { "worker_id": "...", "password": "..." }
     """
     data = request.get_json(silent=True) or {}
 
-    full_name = (data.get("full_name") or "").strip()
-    worker_id = (data.get("worker_id") or "").strip()
-
-    if not full_name or not worker_id:
-        return jsonify({"error": "full_name and worker_id are required"}), 400
-
-    user = User.objects(worker_id=worker_id.upper()).first()
-
-    if not user or user.full_name.strip().casefold() != full_name.casefold():
-        return jsonify({"error": "Invalid credentials"}), 401
-
-    # Verify password if user has one set
+    worker_id = (data.get("worker_id") or "").strip().upper()
     password = (data.get("password") or "").strip()
-    if user.password_hash:
-        if not password or not user.check_password(password):
-            return jsonify({"error": "Invalid password"}), 401
+
+    if not worker_id or not password:
+        return jsonify({"error": "worker_id and password are required"}), 400
+
+    user = User.objects(worker_id=worker_id).first()
+
+    valid = False
+    if user and user.status == "active" and user.password_hash:
+        valid = user.check_password(password)
+    else:
+        check_password_hash(_DUMMY_HASH, password)
+
+    if not valid:
+        g.api_login_failed = True
+        return jsonify({"error": "Worker ID or password is incorrect"}), 401
+
+    user.last_login_at = utcnow_aware()
+    user.save()
 
     token = generate_token(user)
     return jsonify({

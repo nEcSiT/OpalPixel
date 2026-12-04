@@ -1,0 +1,210 @@
+{% extends "base.html" %}
+{% from "components/ui.html" import status_pill, page_header, avatar %}
+
+{% block title %}Team — {{ company.name }}{% endblock %}
+
+{% block content %}
+<div x-data="{ tab: '{{ active_tab }}', addOpen: false }">
+  {% call page_header("Team", "Manage staff accounts, roles, and one-time activation/reset codes") %}
+    <button type="button" @click="addOpen = true" class="btn-primary">
+      <span class="material-symbols-outlined text-[18px]">person_add</span>
+      <span>Add member</span>
+    </button>
+  {% endcall %}
+
+  {% if last_issued_code %}
+  <div class="card p-4 mb-5 border-opal-600/40 bg-opal-100/60 dark:bg-opal-600/10 flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <div class="text-xs font-semibold uppercase tracking-wider text-opal-600">Shown once — share privately with {{ last_issued_code.full_name }}</div>
+      <div class="text-sm font-medium text-ink-900 dark:text-white mt-0.5">
+        Worker ID: <strong class="font-mono">{{ last_issued_code.worker_id }}</strong> ·
+        One-time code: <strong class="font-mono text-lg tracking-widest">{{ last_issued_code.code }}</strong>
+        <span class="text-xs text-ink-500 ml-1">(expires in 48 hours)</span>
+      </div>
+    </div>
+    <button type="button" onclick="navigator.clipboard && navigator.clipboard.writeText('Worker ID: {{ last_issued_code.worker_id }} | Code: {{ last_issued_code.code }}')" class="btn-secondary !min-h-[34px] text-xs">
+      <span class="material-symbols-outlined text-[16px]">content_copy</span>
+      <span>Copy</span>
+    </button>
+  </div>
+  {% endif %}
+
+  <!-- Tabs -->
+  <div class="flex items-center gap-2 border-b border-ink-300/60 dark:border-darkborder mb-5">
+    <button type="button" @click="tab = 'members'"
+            :class="tab === 'members' ? 'border-opal-600 text-ink-900 dark:text-white' : 'border-transparent text-ink-500 hover:text-ink-900'"
+            class="px-4 py-2.5 text-sm font-medium border-b-2 transition-colors">
+      Members ({{ stats.total_users }})
+    </button>
+    <button type="button" @click="tab = 'requests'"
+            :class="tab === 'requests' ? 'border-opal-600 text-ink-900 dark:text-white' : 'border-transparent text-ink-500 hover:text-ink-900'"
+            class="px-4 py-2.5 text-sm font-medium border-b-2 transition-colors flex items-center gap-1.5">
+      <span>Reset requests</span>
+      {% if requests|length > 0 %}
+      <span class="px-1.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#FDE7E5] text-[#B42318]">{{ requests|length }}</span>
+      {% endif %}
+    </button>
+  </div>
+
+  <!-- Members Tab -->
+  <div x-show="tab === 'members'" class="card overflow-hidden">
+    <div class="overflow-x-auto">
+      <table class="w-full text-left text-sm">
+        <thead class="bg-paper dark:bg-white/5 text-[11px] font-semibold uppercase tracking-wider text-ink-500 border-b border-ink-300/60 dark:border-darkborder">
+          <tr>
+            <th class="px-4 py-3">Member</th>
+            <th class="px-4 py-3">Worker ID</th>
+            <th class="px-4 py-3">Role</th>
+            <th class="px-4 py-3 text-right">Invoices</th>
+            <th class="px-4 py-3 text-right">Collected</th>
+            <th class="px-4 py-3">Status</th>
+            <th class="px-4 py-3 text-right">Actions</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-ink-300/50 dark:divide-darkborder">
+          {% for row in users %}
+          {% set u = row.user %}
+          <tr class="hover:bg-ink-100/40 dark:hover:bg-white/5">
+            <td class="px-4 py-3">
+              <div class="flex items-center gap-2.5">
+                {{ avatar(u.full_name, u.image_path, 'size-8') }}
+                <div>
+                  <div class="font-medium text-ink-900 dark:text-white">{{ u.full_name }}</div>
+                  {% if u.position %}<div class="text-[11px] text-ink-500">{{ u.position }}</div>{% endif %}
+                </div>
+              </div>
+            </td>
+            <td class="px-4 py-3 font-mono text-xs">{{ u.worker_id }}</td>
+            <td class="px-4 py-3 text-xs capitalize">{{ u.role }}</td>
+            <td class="px-4 py-3 text-right text-xs tabular-nums">{{ row.invoice_count }}</td>
+            <td class="px-4 py-3 text-right text-xs font-semibold tabular-nums">{{ row.revenue_minor|money }}</td>
+            <td class="px-4 py-3">{{ status_pill(u.status or 'active') }}</td>
+            <td class="px-4 py-3 text-right whitespace-nowrap space-x-1">
+              <a href="{{ url_for('admin.edit_user', user_id=u.id) }}" class="btn-ghost !min-h-[32px] !px-2 text-xs">Edit</a>
+              {% if u.status != 'deactivated' %}
+              <form method="POST" action="{{ url_for('admin.generate_user_otp', user_id=u.id) }}" class="inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                <button type="submit" class="btn-ghost !min-h-[32px] !px-2 text-xs text-opal-600">Reset code</button>
+              </form>
+              {% endif %}
+              {% if u.id != current_user.id %}
+                {% if u.status == 'deactivated' %}
+                <form method="POST" action="{{ url_for('admin.reactivate_user', user_id=u.id) }}" class="inline">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                  <button type="submit" class="btn-ghost !min-h-[32px] !px-2 text-xs text-[#0E7A3E]">Reactivate</button>
+                </form>
+                {% else %}
+                <form method="POST" action="{{ url_for('admin.deactivate_user', user_id=u.id) }}" class="inline">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                  <button type="submit" class="btn-ghost !min-h-[32px] !px-2 text-xs text-[#B42318]">Deactivate</button>
+                </form>
+                {% endif %}
+                {% if row.invoice_count == 0 %}
+                <form method="POST" action="{{ url_for('admin.delete_user', user_id=u.id) }}" onsubmit="return confirm('Delete this user?');" class="inline">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                  <button type="submit" class="btn-ghost !min-h-[32px] !px-2 text-xs text-[#B42318]">Delete</button>
+                </form>
+                {% endif %}
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Reset Requests Tab -->
+  <div x-show="tab === 'requests'" x-cloak class="card overflow-hidden">
+    {% if requests %}
+    <div class="overflow-x-auto">
+      <table class="w-full text-left text-sm">
+        <thead class="bg-paper dark:bg-white/5 text-[11px] font-semibold uppercase tracking-wider text-ink-500 border-b border-ink-300/60 dark:border-darkborder">
+          <tr>
+            <th class="px-4 py-3">Member</th>
+            <th class="px-4 py-3">Worker ID</th>
+            <th class="px-4 py-3">Requested</th>
+            <th class="px-4 py-3">Status</th>
+            <th class="px-4 py-3 text-right">Actions</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-ink-300/50 dark:divide-darkborder">
+          {% for req in requests %}
+          <tr>
+            <td class="px-4 py-3 font-medium">{{ req.full_name or '—' }}</td>
+            <td class="px-4 py-3 font-mono text-xs">{{ req.worker_id }}</td>
+            <td class="px-4 py-3 text-xs text-ink-500">{{ req.date_requested.strftime('%d %b %Y %H:%M') if req.date_requested else '' }}</td>
+            <td class="px-4 py-3 text-xs capitalize">{{ req.status }}</td>
+            <td class="px-4 py-3 text-right whitespace-nowrap space-x-1">
+              <form method="POST" action="{{ url_for('admin.generate_otp', request_id=req.id) }}" class="inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                <button type="submit" class="btn-primary !min-h-[32px] !px-3 text-xs">Issue 6-digit code</button>
+              </form>
+              <form method="POST" action="{{ url_for('admin.cancel_otp', request_id=req.id) }}" class="inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                <button type="submit" class="btn-ghost !min-h-[32px] !px-2 text-xs text-[#B42318]">Dismiss</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="p-10 text-center text-xs text-ink-500">
+      No pending password reset requests.
+    </div>
+    {% endif %}
+  </div>
+
+  <!-- Add Member Modal -->
+  <div x-show="addOpen" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+    <div @click.outside="addOpen = false" class="card w-full max-w-md p-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-semibold text-ink-900 dark:text-white">Add team member</h3>
+        <button type="button" @click="addOpen = false" class="text-ink-500 hover:text-ink-900">
+          <span class="material-symbols-outlined">close</span>
+        </button>
+      </div>
+      <form method="POST" action="{{ url_for('auth.create_worker') }}" enctype="multipart/form-data" class="space-y-3">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+        <div>
+          <label class="block text-xs font-medium text-ink-500 mb-1">Full name *</label>
+          <input name="full_name" required class="input-ui" placeholder="e.g. Esi Owusu" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-ink-500 mb-1">Role</label>
+            <select name="role" class="input-ui">
+              <option value="worker">Worker</option>
+              <option value="admin">Admin</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-ink-500 mb-1">Position</label>
+            <input name="position" class="input-ui" placeholder="Designer" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-ink-500 mb-1">Location</label>
+            <input name="location" class="input-ui" placeholder="Accra" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-ink-500 mb-1">Nationality</label>
+            <input name="nationality" class="input-ui" placeholder="Ghanaian" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-ink-500 mb-1">Photo (optional)</label>
+          <input type="file" name="photo" accept="image/*" class="text-xs" />
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" @click="addOpen = false" class="btn-secondary">Cancel</button>
+          <button type="submit" class="btn-primary">Invite &amp; issue code</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

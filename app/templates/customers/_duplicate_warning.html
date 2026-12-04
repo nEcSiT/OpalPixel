@@ -1,0 +1,24 @@
+{% if duplicates %}
+<div class="p-3 rounded-[10px] bg-[#FFF1D6] dark:bg-[#B26A00]/20 border border-[#B26A00]/30 text-xs space-y-2">
+  <div class="flex items-center gap-1.5 font-semibold text-[#B26A00] dark:text-[#FDB022]">
+    <span class="material-symbols-outlined text-[16px]">warning</span>
+    <span>Possible duplicate customer{{ 's' if duplicates|length > 1 else '' }}:</span>
+  </div>
+  <div class="space-y-1.5">
+    {% for d in duplicates %}
+    <div class="flex items-center justify-between gap-2 bg-white/80 dark:bg-darkcard px-2.5 py-1.5 rounded-lg">
+      <div class="min-w-0">
+        <span class="font-semibold text-ink-900 dark:text-white">{{ d.customer.display_name }}</span>
+        <span class="font-mono text-[11px] text-ink-500 ml-1">{{ d.customer.customer_number }}</span>
+        <span class="text-ink-500 ml-1">({{ d.reason }})</span>
+      </div>
+      <button type="button"
+              onclick="window.opalPicker && window.opalPicker.useExisting('{{ d.customer.id }}') || (window.location.href='{{ url_for('customers.profile', customer_id=d.customer.id) }}')"
+              class="text-opal-600 font-semibold hover:underline shrink-0">
+        Use this one
+      </button>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}

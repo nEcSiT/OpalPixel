@@ -1,50 +1,49 @@
 """
-API — Receipt endpoints.
+API — Receipt / Payment endpoints.
 """
 
 from flask import jsonify, request
 
-from app.models import User, Invoice, Receipt
 from app.api import api_bp
 from app.api.auth import token_required
 from app.api.schemas import serialize_receipt
+from app.models import Invoice, Receipt, User
+from app.utils.permissions import can_view_invoice
 
 
-# --------------------------------------------------------------------------
-# List receipts
-# --------------------------------------------------------------------------
 @api_bp.route("/receipts", methods=["GET"])
+@api_bp.route("/payments", methods=["GET"])
 @token_required
 def list_receipts(current_user: User):
-    """Admins see all receipts; workers see only their own."""
+    """Admins see all receipts/payments; workers see only their own."""
     if current_user.role == "admin":
         query = Receipt.objects()
     else:
-        my_inv_ids = [
-            i.id for i in Invoice.objects(user_id=current_user.id).only('id')
-        ]
+        my_inv_ids = [i.id for i in Invoice.objects(user_id=current_user.id).only("id")]
         query = Receipt.objects(invoice_id__in=my_inv_ids)
 
-    page = max(int(request.args.get("page", 1)), 1)
-    per_page = min(int(request.args.get("per_page", 25)), 100)
+    try:
+        page = max(int(request.args.get("page", 1)), 1)
+        per_page = min(max(int(request.args.get("per_page", 25)), 1), 100)
+    except (ValueError, TypeError):
+        page, per_page = 1, 25
 
-    query = query.order_by('-payment_date')
+    query = query.order_by("-payment_date")
     total = query.count()
     items = list(query.skip((page - 1) * per_page).limit(per_page))
     pages = max(1, (total + per_page - 1) // per_page)
 
     return jsonify({
         "receipts": [serialize_receipt(r) for r in items],
+        "payments": [serialize_receipt(r) for r in items],
         "total": total,
         "page": page,
         "pages": pages,
     })
 
 
-# --------------------------------------------------------------------------
-# Get single receipt
-# --------------------------------------------------------------------------
 @api_bp.route("/receipts/<receipt_id>", methods=["GET"])
+@api_bp.route("/payments/<receipt_id>", methods=["GET"])
 @token_required
 def get_receipt(current_user: User, receipt_id):
     try:
@@ -59,7 +58,7 @@ def get_receipt(current_user: User, receipt_id):
             invoice = Invoice.objects(id=receipt.invoice_id).first()
         except Exception:
             invoice = None
-        if not invoice or invoice.user_id != current_user.id:
+        if not can_view_invoice(current_user, invoice):
             return jsonify({"error": "Access denied"}), 403
 
     return jsonify(serialize_receipt(receipt))

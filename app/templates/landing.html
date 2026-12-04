@@ -1,211 +1,278 @@
 <!DOCTYPE html>
 <html lang="en" class="light">
 <head>
-    <meta charset="utf-8"/>
-    <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
-    <title>OpalPixel - Invoice Management System</title>
-    <link rel="icon" type="image/png" href="{{ url_for('static', filename='uploads/Logo opalpixel_1.png') }}"/>
-    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet"/>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet"/>
-    <script>
-        tailwind.config = {
-            darkMode: 'class',
-            theme: {
-                extend: {
-                    fontFamily: { sans: ["Inter", "sans-serif"] },
-                    colors: {
-                        accent: { DEFAULT: '#6366f1', light: '#818cf8', dark: '#4f46e5', 50: '#eef2ff' },
-                        surface: { light: '#ffffff', dark: '#0f1117', 'card-dark': '#181a20' },
-                    },
-                },
-            },
-        }
-    </script>
-    <style>
-        body { font-family: 'Inter', sans-serif; }
-        .material-symbols-outlined {
-            font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 48;
-            font-size: 1.5em;
-            display: inline-flex;
-            vertical-align: middle;
-            line-height: 1;
-        }
-        .feature-icon {
-            font-size: 2em !important;
-        }
-        .neon-glow { box-shadow: 0 0 20px rgba(99,102,241,0.15); }
-        .dark .neon-glow { box-shadow: 0 0 25px rgba(99,102,241,0.3); }
-        .gradient-text {
-            background: linear-gradient(135deg, #6366f1 0%, #818cf8 100%);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-            background-clip: text;
-        }
-        .feature-card {
-            transition: all 0.3s ease;
-        }
-        .feature-card:hover {
-            transform: translateY(-4px);
-        }
-        html.transitioning, html.transitioning *, html.transitioning *::before, html.transitioning *::after {
-            transition: background-color 0.3s, color 0.3s, border-color 0.3s, box-shadow 0.3s !important;
-        }
-    </style>
-    <script>(function(){ if(localStorage.getItem('opalpixel-theme')==='dark'){document.documentElement.classList.add('dark');document.documentElement.classList.remove('light');} })()</script>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ company.name or 'OpalPixel' }} — {{ company.tagline or 'Creative Branding' }}</title>
+  <link rel="icon" type="image/png" href="{{ url_for('static', filename='uploads/Logo opalpixel_1.png') }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;600;700&text=%E2%82%B5&display=swap" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" />
+  <script>
+    (function () {
+      if (localStorage.getItem('opalpixel-theme') === 'dark') {
+        document.documentElement.classList.add('dark');
+        document.documentElement.classList.remove('light');
+      }
+    })();
+  </script>
 </head>
-<body class="bg-neutral-50 dark:bg-surface-dark text-neutral-900 dark:text-white">
-    <!-- Navigation -->
-    <nav class="sticky top-0 z-50 bg-white/80 dark:bg-surface-card-dark/80 backdrop-blur-md border-b border-neutral-200 dark:border-white/10">
-        <div class="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between">
-            <div class="flex items-center gap-3">
-                <img src="{{ url_for('static', filename='uploads/Logo opalpixel_1.png') }}" alt="OpalPixel" class="h-8 w-8 object-contain dark:brightness-0 dark:invert"/>
-                <span class="text-xl font-bold">OpalPixel</span>
-            </div>
-            <div class="flex items-center gap-4">
-                {% if current_user.is_authenticated %}
-                <a href="{{ url_for('admin.dashboard' if current_user.role == 'admin' else 'worker.dashboard') }}" class="px-4 py-2 text-sm font-semibold bg-accent hover:bg-accent-dark text-white rounded-lg transition-colors neon-glow">
-                    Dashboard
-                </a>
-                {% else %}
-                <a href="{{ url_for('auth.login') }}" class="px-4 py-2 text-sm font-semibold bg-accent hover:bg-accent-dark text-white rounded-lg transition-colors neon-glow">
-                    Sign In
-                </a>
-                {% endif %}
-                <button id="theme-toggle" class="p-2 rounded-lg hover:bg-neutral-100 dark:hover:bg-white/10 transition-colors">
-                    <span class="material-symbols-outlined text-neutral-900 dark:text-white" id="theme-icon">light_mode</span>
-                </button>
-            </div>
+<body class="bg-paper dark:bg-[#0E0F12] text-ink-900 dark:text-[#ECEDEF] min-h-screen flex flex-col">
+  <!-- Navigation -->
+  <header class="sticky top-0 z-40 h-16 bg-paper/90 dark:bg-[#0E0F12]/90 backdrop-blur border-b border-ink-300/60 dark:border-darkborder">
+    <div class="max-w-6xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-4">
+      <a href="{{ url_for('index') }}" class="flex items-center gap-3">
+        <img src="{{ company.logo_url if company.logo_url else url_for('static', filename='uploads/Logo opalpixel_1.png') }}"
+             alt="{{ company.name or 'OpalPixel' }}"
+             class="size-9 object-contain dark:invert shrink-0" />
+        <div class="leading-tight">
+          <div class="text-[15px] font-bold tracking-tight text-ink-900 dark:text-white">{{ company.name or 'OpalPixel' }}</div>
+          <div class="text-[11px] text-ink-500 dark:text-[#9A9EA8]">{{ company.tagline or 'Creative Branding' }}</div>
         </div>
-    </nav>
+      </a>
 
+      <nav class="hidden md:flex items-center gap-6 text-sm font-medium text-ink-500 dark:text-[#9A9EA8]">
+        <a href="#features" class="hover:text-ink-900 dark:hover:text-white transition-colors">Features</a>
+        <a href="#benefits" class="hover:text-ink-900 dark:hover:text-white transition-colors">Why {{ company.name or 'OpalPixel' }}</a>
+      </nav>
+
+      <div class="flex items-center gap-2">
+        {% if current_user.is_authenticated %}
+          <a href="{{ url_for('admin.dashboard' if current_user.role == 'admin' else 'worker.dashboard') }}" class="btn-primary">
+            <span>Dashboard</span>
+            <span class="material-symbols-outlined text-[18px]">arrow_forward</span>
+          </a>
+        {% else %}
+          <a href="{{ url_for('auth.login') }}" class="btn-primary">
+            <span>Sign in</span>
+            <span class="material-symbols-outlined text-[18px]">arrow_forward</span>
+          </a>
+        {% endif %}
+        <button type="button" id="theme-toggle" onclick="toggleLandingTheme()"
+                class="p-2 rounded-[10px] text-ink-500 hover:bg-ink-100 dark:hover:bg-white/5 transition-colors"
+                aria-label="Toggle dark mode" title="Toggle dark mode">
+          <span class="material-symbols-outlined text-[20px]" id="theme-icon">dark_mode</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="flex-1">
     <!-- Hero Section -->
-    <section class="relative overflow-hidden py-20 px-6">
-        <div class="absolute inset-0 -z-10 bg-gradient-to-br from-accent-50 via-transparent to-transparent dark:bg-gradient-to-b dark:from-gray-900 dark:via-gray-800 dark:to-slate-900"></div>
-        <div class="max-w-7xl mx-auto text-center">
-            <div class="inline-block px-4 py-2 rounded-full bg-accent-600 dark:bg-accent-600 border border-accent-600 mb-6">
-                <span class="text-sm font-semibold text-white">Professional Invoice Management</span>
-            </div>
-            <h1 class="text-5xl md:text-7xl font-bold mb-6 leading-tight">
-                Streamline Your
-                <span class="gradient-text block mt-2">Invoice Workflow</span>
-            </h1>
-            <p class="text-xl text-neutral-600 dark:text-neutral-400 max-w-2xl mx-auto mb-10">
-                OpalPixel is a modern, intuitive invoice management system designed to make billing effortless. 
-                Create, manage, and track invoices with ease.
-            </p>
-            <div class="flex items-center justify-center gap-4">
-                {% if current_user.is_authenticated %}
-                <a href="{{ url_for('admin.dashboard' if current_user.role == 'admin' else 'worker.dashboard') }}" class="px-8 py-3.5 text-base font-bold bg-accent hover:bg-accent-dark text-white rounded-xl transition-all neon-glow inline-flex items-center gap-2">
-                    <span>Access Dashboard</span>
-                    <span class="material-symbols-outlined text-lg">arrow_forward</span>
-                </a>
-                {% else %}
-                <a href="{{ url_for('auth.login') }}" class="px-8 py-3.5 text-base font-bold bg-accent hover:bg-accent-dark text-white rounded-xl transition-all neon-glow inline-flex items-center gap-2">
-                    <span>Sign In to Portal</span>
-                    <span class="material-symbols-outlined text-lg">arrow_forward</span>
-                </a>
-                {% endif %}
-            </div>
+    <section class="max-w-6xl mx-auto px-4 sm:px-6 py-14 lg:py-24">
+      <div class="grid lg:grid-cols-12 gap-12 items-center">
+        <div class="lg:col-span-6 space-y-6">
+          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-opal-100 text-opal-600 dark:bg-opal-600/15 dark:text-opal-500 text-xs font-semibold">
+            <span class="size-1.5 rounded-full bg-opal-600 dark:bg-opal-500"></span>
+            <span>Modern Invoicing &amp; Billing</span>
+          </div>
+
+          <h1 class="text-4xl sm:text-5xl font-semibold tracking-tight leading-[1.08] text-ink-900 dark:text-white">
+            Effortless invoicing,<br />built for modern teams.
+          </h1>
+
+          <p class="text-base sm:text-lg text-ink-500 dark:text-[#9A9EA8] max-w-lg leading-relaxed">
+            Create polished invoices in moments, stay on top of every payment, and give clients a clean, dependable billing experience from start to finish.
+          </p>
+
+          <div class="flex flex-wrap items-center gap-3 pt-1">
+            {% if current_user.is_authenticated %}
+              <a href="{{ url_for('admin.dashboard' if current_user.role == 'admin' else 'worker.dashboard') }}" class="btn-primary !px-6 !min-h-[44px]">
+                <span>Open Dashboard</span>
+                <span class="material-symbols-outlined text-[18px]">arrow_forward</span>
+              </a>
+            {% else %}
+              <a href="{{ url_for('auth.login') }}" class="btn-primary !px-6 !min-h-[44px]">
+                <span>Sign in to Portal</span>
+                <span class="material-symbols-outlined text-[18px]">arrow_forward</span>
+              </a>
+            {% endif %}
+            <a href="#features" class="btn-secondary !px-5 !min-h-[44px]">
+              <span>Explore features</span>
+            </a>
+          </div>
         </div>
+
+        <!-- Right: Clean marketing showcase card -->
+        <div class="lg:col-span-6">
+          <div class="card p-6 sm:p-8 space-y-6 shadow-sm">
+            <div class="flex items-center justify-between pb-4 border-b border-ink-300/60 dark:border-darkborder">
+              <div class="flex items-center gap-3">
+                <img src="{{ company.logo_url if company.logo_url else url_for('static', filename='uploads/Logo opalpixel_1.png') }}"
+                     alt="{{ company.name or 'OpalPixel' }}"
+                     class="size-8 object-contain dark:invert" />
+                <div>
+                  <div class="text-sm font-semibold text-ink-900 dark:text-white">{{ company.name or 'OpalPixel' }}</div>
+                  <div class="text-xs text-ink-500 dark:text-[#9A9EA8]">Client Invoice</div>
+                </div>
+              </div>
+              <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-[#DDF5E6] text-[#0E7A3E]">
+                <span class="material-symbols-outlined text-[14px]">check_circle</span>
+                Paid
+              </span>
+            </div>
+
+            <div class="space-y-3 text-sm">
+              <div class="flex items-center justify-between py-2 border-b border-ink-100 dark:border-darkborder">
+                <div>
+                  <div class="font-medium text-ink-900 dark:text-white">Brand Identity &amp; Direction</div>
+                  <div class="text-xs text-ink-500 dark:text-[#9A9EA8]">Logo suite, typography, and visual system</div>
+                </div>
+                <span class="font-semibold tabular-nums text-ink-900 dark:text-white">{{ company.currency_symbol or 'GH₵' }}1,500.00</span>
+              </div>
+              <div class="flex items-center justify-between py-2 border-b border-ink-100 dark:border-darkborder">
+                <div>
+                  <div class="font-medium text-ink-900 dark:text-white">Packaging &amp; Collateral</div>
+                  <div class="text-xs text-ink-500 dark:text-[#9A9EA8]">Print-ready templates and deliverables</div>
+                </div>
+                <span class="font-semibold tabular-nums text-ink-900 dark:text-white">{{ company.currency_symbol or 'GH₵' }}900.00</span>
+              </div>
+            </div>
+
+            <div class="flex items-center justify-between pt-1">
+              <div>
+                <div class="text-xs text-ink-500 dark:text-[#9A9EA8]">Total billed</div>
+                <div class="text-2xl font-semibold tabular-nums text-ink-900 dark:text-white">{{ company.currency_symbol or 'GH₵' }}2,400.00</div>
+              </div>
+              <div class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] bg-paper dark:bg-[#0E0F12] border border-ink-300/70 dark:border-darkborder text-xs font-medium text-ink-700 dark:text-[#ECEDEF]">
+                <span class="material-symbols-outlined text-[16px] text-opal-600 dark:text-opal-500">picture_as_pdf</span>
+                <span>Print-ready PDF</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
     </section>
 
     <!-- Features Section -->
-    <section class="py-16 px-6">
-        <div class="max-w-7xl mx-auto">
-            <h2 class="text-4xl font-bold text-center mb-4">Powerful Features</h2>
-            <p class="text-center text-neutral-600 dark:text-neutral-400 mb-12 max-w-2xl mx-auto">
-                Everything you need to manage invoices professionally
+    <section id="features" class="border-t border-ink-300/60 dark:border-darkborder bg-white/60 dark:bg-[#16181D]/50">
+      <div class="max-w-6xl mx-auto px-4 sm:px-6 py-16">
+        <div class="max-w-2xl mb-10">
+          <h2 class="text-2xl sm:text-3xl font-semibold tracking-tight text-ink-900 dark:text-white">
+            Everything you need for clean, reliable billing.
+          </h2>
+          <p class="text-sm sm:text-base text-ink-500 dark:text-[#9A9EA8] mt-2">
+            Built to keep invoices accurate, client records organized, and payments easy to follow.
+          </p>
+        </div>
+
+        <div class="grid md:grid-cols-3 gap-6">
+          <div class="card p-6 space-y-3">
+            <div class="size-10 rounded-[10px] bg-ink-100 dark:bg-white/10 text-ink-900 dark:text-white flex items-center justify-center">
+              <span class="material-symbols-outlined text-[22px]">receipt_long</span>
+            </div>
+            <h3 class="text-base font-semibold text-ink-900 dark:text-white">Polished Invoices</h3>
+            <p class="text-sm text-ink-500 dark:text-[#9A9EA8] leading-relaxed">
+              Prepare clear, itemized invoices in moments and export print-ready PDFs that represent your brand cleanly.
             </p>
-            
-            <div class="grid md:grid-cols-3 gap-8">
-                <!-- Feature 1 -->
-                <div class="feature-card bg-white dark:bg-surface-card-dark rounded-2xl p-8 border border-neutral-200 dark:border-white/10 hover:neon-glow">
-                    <div class="w-12 h-12 rounded-lg bg-accent-600 dark:bg-accent-600 flex items-center justify-center mb-4">
-                        <span class="material-symbols-outlined feature-icon text-white">receipt_long</span>
-                    </div>
-                    <h3 class="text-xl font-semibold mb-3">Invoice Creation</h3>
-                    <p class="text-neutral-600 dark:text-neutral-400">
-                        Create professional invoices in minutes with our intuitive editor. Customize templates to match your brand.
-                    </p>
-                </div>
+          </div>
 
-                <!-- Feature 2 -->
-                <div class="feature-card bg-white dark:bg-surface-card-dark rounded-2xl p-8 border border-neutral-200 dark:border-white/10 hover:neon-glow">
-                    <div class="w-12 h-12 rounded-lg bg-accent-600 dark:bg-accent-600 flex items-center justify-center mb-4">
-                        <span class="material-symbols-outlined feature-icon text-white">analytics</span>
-                    </div>
-                    <h3 class="text-xl font-semibold mb-3">Dashboard & Reports</h3>
-                    <p class="text-neutral-600 dark:text-neutral-400">
-                        Track invoice status, payments, and financial metrics with comprehensive dashboards and detailed reports.
-                    </p>
-                </div>
-
-                <!-- Feature 3 -->
-                <div class="feature-card bg-white dark:bg-surface-card-dark rounded-2xl p-8 border border-neutral-200 dark:border-white/10 hover:neon-glow">
-                    <div class="w-12 h-12 rounded-lg bg-accent-600 dark:bg-accent-600 flex items-center justify-center mb-4">
-                        <span class="material-symbols-outlined feature-icon text-white">security</span>
-                    </div>
-                    <h3 class="text-xl font-semibold mb-3">Secure & Reliable</h3>
-                    <p class="text-neutral-600 dark:text-neutral-400">
-                        Your data is protected with enterprise-grade security. Access your invoices anytime, anywhere.
-                    </p>
-                </div>
+          <div class="card p-6 space-y-3">
+            <div class="size-10 rounded-[10px] bg-opal-100 dark:bg-opal-600/20 text-opal-600 dark:text-opal-500 flex items-center justify-center">
+              <span class="material-symbols-outlined text-[22px]">payments</span>
             </div>
+            <h3 class="text-base font-semibold text-ink-900 dark:text-white">Clear Payment Tracking</h3>
+            <p class="text-sm text-ink-500 dark:text-[#9A9EA8] leading-relaxed">
+              Follow paid, pending, and overdue balances at a glance with instant receipts and effortless client sharing.
+            </p>
+          </div>
+
+          <div class="card p-6 space-y-3">
+            <div class="size-10 rounded-[10px] bg-ink-100 dark:bg-white/10 text-ink-900 dark:text-white flex items-center justify-center">
+              <span class="material-symbols-outlined text-[22px]">bar_chart</span>
+            </div>
+            <h3 class="text-base font-semibold text-ink-900 dark:text-white">Organized Client Records</h3>
+            <p class="text-sm text-ink-500 dark:text-[#9A9EA8] leading-relaxed">
+              Keep client details, billing history, and financial summaries together in one calm, searchable workspace.
+            </p>
+          </div>
         </div>
+      </div>
     </section>
 
-    <!-- Stats Section -->
-    <section class="py-16 px-6 bg-white dark:bg-surface-card-dark/50 border-y border-neutral-200 dark:border-white/10">
-        <div class="max-w-7xl mx-auto">
-            <div class="grid md:grid-cols-3 gap-12 text-center">
-                <div>
-                    <div class="text-4xl font-bold text-accent-600 dark:text-accent-400 mb-2">10K+</div>
-                    <p class="text-neutral-600 dark:text-neutral-400">Invoices Created</p>
-                </div>
-                <div>
-                    <div class="text-4xl font-bold text-accent-600 dark:text-accent-400 mb-2">500+</div>
-                    <p class="text-neutral-600 dark:text-neutral-400">Active Users</p>
-                </div>
-                <div>
-                    <div class="text-4xl font-bold text-accent-600 dark:text-accent-400 mb-2">99.9%</div>
-                    <p class="text-neutral-600 dark:text-neutral-400">Uptime</p>
-                </div>
-            </div>
+    <!-- Monochrome Brand Highlight Banner (matches login panel aesthetic) -->
+    <section id="benefits" class="max-w-6xl mx-auto px-4 sm:px-6 py-16">
+      <div class="rounded-[12px] bg-ink-900 dark:bg-[#16181D] border border-ink-900 dark:border-darkborder text-white p-8 sm:p-12 grid lg:grid-cols-12 gap-8 items-center">
+        <div class="lg:col-span-7 space-y-4">
+          <h2 class="text-2xl sm:text-3xl font-semibold tracking-tight leading-tight">
+            Clarity from first quote to final receipt.
+          </h2>
+          <p class="text-sm sm:text-base text-white/70 max-w-xl leading-relaxed">
+            Designed for speed on both desktop and mobile—so your team spends less time chasing paperwork and more time delivering great work.
+          </p>
+          <div class="pt-2">
+            {% if current_user.is_authenticated %}
+              <a href="{{ url_for('admin.dashboard' if current_user.role == 'admin' else 'worker.dashboard') }}"
+                 class="inline-flex items-center gap-2 min-h-[42px] px-5 rounded-[10px] bg-white text-ink-900 hover:bg-ink-100 text-sm font-semibold transition-colors">
+                <span>Go to Dashboard</span>
+                <span class="material-symbols-outlined text-[18px]">arrow_forward</span>
+              </a>
+            {% else %}
+              <a href="{{ url_for('auth.login') }}"
+                 class="inline-flex items-center gap-2 min-h-[42px] px-5 rounded-[10px] bg-white text-ink-900 hover:bg-ink-100 text-sm font-semibold transition-colors">
+                <span>Sign in</span>
+                <span class="material-symbols-outlined text-[18px]">arrow_forward</span>
+              </a>
+            {% endif %}
+          </div>
         </div>
+
+        <div class="lg:col-span-5 space-y-3 text-sm">
+          <div class="flex items-center gap-3 px-4 py-3 rounded-[10px] bg-white/5 border border-white/10">
+            <span class="material-symbols-outlined text-[20px] text-opal-500">check_circle</span>
+            <span>Branded PDFs &amp; seamless online sharing</span>
+          </div>
+          <div class="flex items-center gap-3 px-4 py-3 rounded-[10px] bg-white/5 border border-white/10">
+            <span class="material-symbols-outlined text-[20px] text-opal-500">check_circle</span>
+            <span>Real-time revenue and balance visibility</span>
+          </div>
+          <div class="flex items-center gap-3 px-4 py-3 rounded-[10px] bg-white/5 border border-white/10">
+            <span class="material-symbols-outlined text-[20px] text-opal-500">check_circle</span>
+            <span>Fast, responsive experience on any device</span>
+          </div>
+        </div>
+      </div>
     </section>
+  </main>
 
-    <!-- Footer -->
-    <footer class="py-8 px-6 border-t border-neutral-200 dark:border-white/10">
-        <div class="max-w-7xl mx-auto text-center text-neutral-600 dark:text-neutral-400 text-sm">
-            <p>&copy; 2024 OpalPixel. Professional Invoice Management System.</p>
-        </div>
-    </footer>
+  <!-- Footer -->
+  <footer class="border-t border-ink-300/60 dark:border-darkborder py-6 px-4 sm:px-6">
+    <div class="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-ink-500 dark:text-[#9A9EA8]">
+      <div>{{ company.name or 'OpalPixel' }} · {{ company.tagline or 'Creative Branding' }}</div>
+      <div class="flex items-center gap-5 font-medium">
+        <a href="#features" class="hover:text-ink-900 dark:hover:text-white">Features</a>
+        <a href="#benefits" class="hover:text-ink-900 dark:hover:text-white">Benefits</a>
+        {% if current_user.is_authenticated %}
+          <a href="{{ url_for('admin.dashboard' if current_user.role == 'admin' else 'worker.dashboard') }}" class="text-opal-600 dark:text-opal-500 hover:underline">Dashboard</a>
+        {% else %}
+          <a href="{{ url_for('auth.login') }}" class="text-opal-600 dark:text-opal-500 hover:underline">Sign in</a>
+        {% endif %}
+      </div>
+    </div>
+  </footer>
 
-    <script>
-        // Theme toggle
-        const themeToggle = document.getElementById('theme-toggle');
-        const themeIcon = document.getElementById('theme-icon');
-        const html = document.documentElement;
-
-        themeToggle.addEventListener('click', () => {
-            const isDark = html.classList.contains('dark');
-            html.classList.add('transitioning');
-            
-            if (isDark) {
-                html.classList.remove('dark');
-                html.classList.add('light');
-                localStorage.setItem('opalpixel-theme', 'light');
-                themeIcon.textContent = 'light_mode';
-            } else {
-                html.classList.add('dark');
-                html.classList.remove('light');
-                localStorage.setItem('opalpixel-theme', 'dark');
-                themeIcon.textContent = 'dark_mode';
-            }
-
-            setTimeout(() => html.classList.remove('transitioning'), 300);
-        });
-    </script>
+  <script>
+    function syncThemeIcon() {
+      const icon = document.getElementById('theme-icon');
+      if (!icon) return;
+      icon.textContent = document.documentElement.classList.contains('dark') ? 'light_mode' : 'dark_mode';
+    }
+    function toggleLandingTheme() {
+      const html = document.documentElement;
+      const isDark = html.classList.contains('dark');
+      if (isDark) {
+        html.classList.remove('dark');
+        html.classList.add('light');
+        localStorage.setItem('opalpixel-theme', 'light');
+      } else {
+        html.classList.add('dark');
+        html.classList.remove('light');
+        localStorage.setItem('opalpixel-theme', 'dark');
+      }
+      syncThemeIcon();
+    }
+    syncThemeIcon();
+  </script>
 </body>
 </html>

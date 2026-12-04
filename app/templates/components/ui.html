@@ -1,0 +1,119 @@
+{% macro status_pill(status, overdue=false) -%}
+  {% set s = (status or '')|lower %}
+  {% if overdue and s in ['sent', 'partial', 'pending'] %}
+    <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-[#FDE7E5] text-[#B42318]">
+      <span class="material-symbols-outlined text-[14px]">warning</span>
+      Overdue
+    </span>
+  {% elif s == 'draft' %}
+    <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-ink-100 text-ink-500 dark:bg-white/10 dark:text-[#9A9EA8]">
+      <span class="material-symbols-outlined text-[14px]">edit_note</span>
+      Draft
+    </span>
+  {% elif s in ['sent', 'pending'] %}
+    <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-[#E3EEFC] text-[#1D6FDB]">
+      <span class="material-symbols-outlined text-[14px]">send</span>
+      {{ 'Sent' if s == 'sent' else 'Pending' }}
+    </span>
+  {% elif s == 'partial' %}
+    <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-[#FFF1D6] text-[#B26A00]">
+      <span class="material-symbols-outlined text-[14px]">contrast</span>
+      Partial
+    </span>
+  {% elif s == 'paid' %}
+    <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-[#DDF5E6] text-[#0E7A3E]">
+      <span class="material-symbols-outlined text-[14px]">check_circle</span>
+      Paid
+    </span>
+  {% elif s == 'void' %}
+    <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-ink-100 text-ink-500 line-through">
+      <span class="material-symbols-outlined text-[14px]">block</span>
+      Void
+    </span>
+  {% elif s == 'active' %}
+    <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-[#DDF5E6] text-[#0E7A3E]">
+      <span class="material-symbols-outlined text-[14px]">check_circle</span>
+      Active
+    </span>
+  {% elif s == 'invited' %}
+    <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-[#FFF1D6] text-[#B26A00]">
+      <span class="material-symbols-outlined text-[14px]">mail</span>
+      Invited
+    </span>
+  {% elif s == 'deactivated' %}
+    <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-ink-100 text-ink-500">
+      <span class="material-symbols-outlined text-[14px]">person_off</span>
+      Deactivated
+    </span>
+  {% elif s == 'archived' %}
+    <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-ink-100 text-ink-500">
+      <span class="material-symbols-outlined text-[14px]">archive</span>
+      Archived
+    </span>
+  {% elif s == 'paused' %}
+    <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-[#FFF1D6] text-[#B26A00]">
+      <span class="material-symbols-outlined text-[14px]">pause_circle</span>
+      Paused
+    </span>
+  {% else %}
+    <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-ink-100 text-ink-700">
+      {{ status }}
+    </span>
+  {% endif %}
+{%- endmacro %}
+
+{% macro stat_card(label, value, subtext='', accent_warning=false) -%}
+  <div class="card p-5">
+    <p class="text-xs font-medium text-ink-500 dark:text-[#9A9EA8]">{{ label }}</p>
+    <p class="text-2xl sm:text-[28px] font-semibold tracking-tight tabular-nums mt-1.5 {% if accent_warning %}text-[#B42318]{% else %}text-ink-900 dark:text-white{% endif %}">
+      {{ value }}
+    </p>
+    {% if subtext %}
+    <p class="text-xs text-ink-500 dark:text-[#9A9EA8] mt-1">{{ subtext }}</p>
+    {% endif %}
+  </div>
+{%- endmacro %}
+
+{% macro page_header(title, subtitle='', breadcrumb='') -%}
+  <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
+    <div>
+      {% if breadcrumb %}
+      <div class="text-xs text-ink-500 dark:text-[#9A9EA8] mb-1">{{ breadcrumb }}</div>
+      {% endif %}
+      <h1 class="text-2xl font-semibold tracking-tight text-ink-900 dark:text-white">{{ title }}</h1>
+      {% if subtitle %}
+      <p class="text-sm text-ink-500 dark:text-[#9A9EA8] mt-0.5">{{ subtitle }}</p>
+      {% endif %}
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      {{ caller() if caller else '' }}
+    </div>
+  </div>
+{%- endmacro %}
+
+{% macro empty_state(icon, title, description='') -%}
+  <div class="card p-10 text-center">
+    <span class="material-symbols-outlined text-4xl text-ink-300 dark:text-ink-500 mb-2">{{ icon }}</span>
+    <h3 class="text-base font-semibold text-ink-900 dark:text-white">{{ title }}</h3>
+    {% if description %}
+    <p class="text-sm text-ink-500 dark:text-[#9A9EA8] mt-1 max-w-md mx-auto">{{ description }}</p>
+    {% endif %}
+    <div class="mt-4 flex items-center justify-center gap-2">
+      {{ caller() if caller else '' }}
+    </div>
+  </div>
+{%- endmacro %}
+
+{% macro avatar(name, image_path=None, size='size-9') -%}
+  {% if image_path %}
+    {% if image_path.startswith('http') %}
+    <img src="{{ image_path }}" alt="{{ name }}" class="{{ size }} rounded-full object-cover border border-ink-300/70 dark:border-darkborder shrink-0"/>
+    {% else %}
+    <img src="{{ url_for('static', filename=image_path) }}" alt="{{ name }}" class="{{ size }} rounded-full object-cover border border-ink-300/70 dark:border-darkborder shrink-0"/>
+    {% endif %}
+  {% else %}
+    <div class="{{ size }} rounded-full bg-ink-100 dark:bg-white/10 text-ink-900 dark:text-white text-xs font-semibold flex items-center justify-center shrink-0">
+      {{ (name or 'OP')[:2].upper() }}
+    </div>
+  {% endif %}
+{%- endmacro %}

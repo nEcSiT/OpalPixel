@@ -1,7 +1,7 @@
 # OpalPixel Development Log & Roadmap
 
-**Current Status:** Active & Fully Tested (All 29 automated tests passing)  
-**Last Updated:** September 2026  
+**Current Status:** Active & Fully Tested (Phases 0–5 Complete)  
+**Last Updated:** December 2026  
 **Repository:** OpalPixel
 
 ---
@@ -9,10 +9,13 @@
 ## 1. Executive Summary & Terminal Resume
 
 ### Architecture Decisions & Scope
-- **Database:** MongoDB (MongoDB Atlas / local MongoEngine) remains the authoritative database for all documents: `User`, `Invoice`, `Receipt`, and `PasswordResetRequest`.
-- **File & Image Storage:** Cloudinary Image CDN is integrated for worker profile photos, with zero-config local disk storage fallback (`app/static/uploads/`). Appwrite has been completely decommissioned and removed from the codebase.
-- **Hosting & Deployment:** Render.com native web service configuration via [`render.yaml`](file:///home/nicholas/OpalPixel/render.yaml) using Python 3.11, Gunicorn WSGI runner (`wsgi:app`), auto-generated secrets, and MongoDB Atlas database connectivity.
-- **Verification:** Automated test suite runs via `./venv/bin/pytest` with **29/29 tests passing**.
+- **Database:** MongoDB (MongoDB Atlas / local MongoEngine) with atomic `Counter` sequences, `Customer` CRM, `ServiceItem` catalog, `RecurringSchedule`, `Settings`, `AuditLog`, `Invoice`, `Receipt`, `User`, and `PasswordResetRequest`.
+- **Money & Quantities:** Integer minor units (`total_minor`, `unit_price_minor`, `amount_minor`, `paid_minor`, `tax_rate_bp`) and `Decimal` quantities formatted via `app/utils/money.py` (`|money` Jinja filter).
+- **File & Image Storage:** Cloudinary Image CDN for worker profile photos and company logo, with automatic local disk fallback (`app/static/uploads/`).
+- **PDF & Email Delivery:** Server-side PDF generation (`app/services/pdf_service.py` via ReportLab) for invoices and receipts; email delivery (`app/services/email_service.py`) supporting SendGrid API, SMTP, and safe dev dry-run logging.
+- **Frontend:** Unified `base.html` shell, compiled Tailwind CSS (`app/static/css/app.css`), HTMX (`app/static/vendor/htmx.min.js`), Alpine.js, Chart.js, and modular JS (`app/static/js/`).
+- **Hosting & Deployment:** Render.com native web service + daily recurring-invoice cron job (`scripts/run_recurring.py`) configured in [`render.yaml`](file:///home/nicholas/OpalPixel/render.yaml).
+- **Verification:** Automated test suite runs via `./venv/bin/pytest`.
 
 ---
 
@@ -79,27 +82,44 @@
 
 ---
 
-## 3. Pending Tasks / Next Steps
+### Blueprint Redesign & CRM Phases (Phases 0–5 Completed)
 
-The following tasks represent the next phase of development enhancements:
+#### Phase 0 — Security & Bootstrap Safety
+- [x] Env-driven admin bootstrap (`ADMIN_BOOTSTRAP_PASSWORD`, `ADMIN_BOOTSTRAP_ID`) with random generated fallback and forced password reset (`app/__init__.py`).
+- [x] Worker ID + password sign-in (`app/auth/routes.py`), 2-step `/activate` flow with hashed 6-digit single-use codes (48 h expiry, 5-attempt cap), and Flask-Limiter throttling.
+- [x] Pinned `requirements.txt` and added unauthenticated `/healthz` endpoint.
 
-### High Priority
-- [ ] **1. PDF Generation Service:**
-  - Add server-side PDF generation for invoices and receipts (e.g., using WeasyPrint, pdfkit, or ReportLab) to enable one-click PDF downloading in addition to print styling.
-- [ ] **2. Production Environment Validation:**
-  - Provide health check endpoint (`/healthz`) to verify MongoDB Atlas connection latency and Cloudinary storage health.
-- [ ] **3. Email Notifications:**
-  - Implement email delivery (via SendGrid / SMTP) to send invoice receipts and payment reminder notices directly to `client_email`.
+#### Phase 1 — Foundation & Unified Design System
+- [x] Split models into `app/models/` package with `Counter`, `Settings`, `AuditLog`, and timezone-aware datetimes (`app/utils/datetime_utils.py`).
+- [x] Centralized RBAC helpers in `app/utils/permissions.py` and money helpers/filter in `app/utils/money.py`.
+- [x] Unified `app/templates/base.html`, `app/templates/components/ui.html`, compiled Tailwind CSS (`app/static/css/app.css`), and vendored HTMX/Alpine/Chart.js.
+- [x] Admin-editable `Settings` collection (`app/services/settings_service.py`) replacing hard-coded bank/MoMo/company details.
 
-### Medium Priority
-- [ ] **4. Client Token View (Public Portal):**
-  - Allow clients to view a read-only invoice receipt link using a secure HMAC token (e.g. `/view/invoice/<token>`) without requiring an account.
-- [ ] **5. Audit Logging:**
-  - Introduce an explicit `ActivityLog` collection tracking sensitive events (user role modification, invoice status overrides, deletion).
+#### Phase 2 — Customer CRM
+- [x] `Customer` model (`CUS-0001` via `Counter`), phone normalization (`+233`), duplicate detection, merge wizard, archive/restore, notes, CSV import/export (`app/customers/routes.py`, `app/services/customer_service.py`).
+- [x] HTMX customer picker component (`app/templates/customers/_picker.html`, `GET /customers/search`), invoice snapshot freezing on issue (`Invoice.customer_snapshot`), and "Repeat items from last invoice".
+- [x] Idempotent migration script `scripts/migrate_customers.py` (`--dry-run` / `--commit`) and API `/api/v1/customers`.
+
+#### Phase 3 — Partial Payments, Statuses & PDFs
+- [x] Minor-unit money migration (`scripts/migrate_money.py`) and status migration (`scripts/migrate_status.py`).
+- [x] Shared `invoice_service.build_invoice()`, `issue_invoice()`, `record_payment()`, and `void_invoice()` supporting `draft`, `sent`, `partial`, `paid`, `void`, and computed `overdue`.
+- [x] Payment plans (`70/30` default), multiple receipts per invoice (`REC-0001-26`), edit lock after payment, and ReportLab PDF generation (`app/services/pdf_service.py`).
+
+#### Phase 4 — Paginated Lists, Aggregation Dashboard & Reports
+- [x] O(1)-query MongoDB aggregation pipelines for dashboard KPIs, 12-month revenue chart, top customers, receivables ageing, and staff breakdown (`app/services/report_service.py`).
+- [x] 25/page pagination and filtering for invoices, payments, customers, and `AuditLog`-backed `/activity` (with redirects from `/document-logs` and `/logs`).
+- [x] Merged `/team` tabs (Members + Reset requests) with user deactivation preserving document ownership.
+
+#### Phase 5 — Reuse & Delivery
+- [x] **Duplicate Invoice:** `POST /invoices/<id>/duplicate` clones items, customer, tax, discount, and plan into a fresh draft.
+- [x] **Service Catalog:** `ServiceItem` model and `/catalog` blueprint with `/catalog/items.json` and builder dropdown integration.
+- [x] **Recurring Invoices:** `RecurringSchedule` model, `app/services/recurring_service.py`, `scripts/run_recurring.py` CLI, and Render cron entry in `render.yaml`.
+- [x] **Email Delivery:** `app/services/email_service.py` (SendGrid / SMTP / dry-run) for emailing invoices, payment reminders, and receipts (including from Record Payment modal) with `AuditLog` tracking.
+- [x] **Public Read-Only Links:** Revocable HMAC-signed `/p/<token>` and `/p/<token>/pdf` routes.
 
 ---
 
-## 4. How to Run & Verify
+## 3. How to Run & Verify
 
 ### Running the App Locally
 ```bash
@@ -107,6 +127,19 @@ source venv/bin/activate
 python3 run.py
 # or via WSGI:
 python3 wsgi.py
+```
+
+### Running Recurring Invoices CLI
+```bash
+./venv/bin/python scripts/run_recurring.py
+```
+
+### Running Migration Scripts (Dry-Run First)
+```bash
+./venv/bin/python scripts/migrate_activation.py --dry-run
+./venv/bin/python scripts/migrate_money.py --dry-run
+./venv/bin/python scripts/migrate_status.py --dry-run
+./venv/bin/python scripts/migrate_customers.py --dry-run
 ```
 
 ### Running with Gunicorn (Production Mode)
@@ -119,4 +152,3 @@ gunicorn wsgi:app
 ```bash
 ./venv/bin/pytest
 ```
-*Expected: 29 passed.*

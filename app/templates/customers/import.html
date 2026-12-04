@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% from "components/ui.html" import page_header %}
+
+{% block title %}Import Customers — {{ company.name }}{% endblock %}
+
+{% block content %}
+{% call page_header('Import customers', 'Upload a CSV file to preview records and catch potential duplicates before importing.') %}
+  <a href="{{ url_for('customers.list_customers') }}" class="btn-secondary">Back to customers</a>
+{% endcall %}
+
+<div class="card p-6 max-w-3xl mb-6">
+  <form method="POST" action="{{ url_for('customers.import_csv') }}" enctype="multipart/form-data" class="space-y-4">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+    <input type="hidden" name="action" value="preview" />
+    <div>
+      <label class="block text-xs font-medium text-ink-500 mb-1.5">CSV file (columns: name, email, phone, address, company, tin, tags)</label>
+      <input type="file" name="csv_file" accept=".csv,text/csv" required class="input-ui !py-2" />
+    </div>
+    <button type="submit" class="btn-primary">Preview CSV</button>
+  </form>
+</div>
+
+{% if preview_rows is not none %}
+<form method="POST" action="{{ url_for('customers.import_csv') }}" class="card overflow-hidden">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+  <input type="hidden" name="action" value="commit" />
+  <input type="hidden" name="rows_json" value="{{ rows_json }}" />
+
+  <div class="px-5 py-4 border-b border-ink-300/60 dark:border-darkborder flex items-center justify-between">
+    <h2 class="text-sm font-semibold">Preview ({{ preview_rows|length }} row(s))</h2>
+    <button type="submit" class="btn-primary">Commit import</button>
+  </div>
+
+  <div class="overflow-x-auto">
+    <table class="w-full text-left text-xs">
+      <thead class="bg-ink-100/60 dark:bg-white/5 text-ink-500 uppercase tracking-wider">
+        <tr>
+          <th class="px-4 py-3">Skip</th>
+          <th class="px-4 py-3">Row</th>
+          <th class="px-4 py-3">Name</th>
+          <th class="px-4 py-3">Email</th>
+          <th class="px-4 py-3">Phone</th>
+          <th class="px-4 py-3">Status / Duplicate</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-ink-100 dark:divide-darkborder">
+        {% for r in preview_rows %}
+        <tr>
+          <td class="px-4 py-3">
+            <input type="checkbox" name="skip_row_{{ loop.index0 }}" value="1" {% if r.error or r.duplicate %}checked{% endif %} class="accent-opal-600" />
+          </td>
+          <td class="px-4 py-3 text-ink-500">{{ r.row_num }}</td>
+          <td class="px-4 py-3 font-medium">{{ r.display_name or '—' }}</td>
+          <td class="px-4 py-3">{{ r.email or '—' }}</td>
+          <td class="px-4 py-3">{{ r.phone or '—' }}</td>
+          <td class="px-4 py-3">
+            {% if r.error %}
+            <span class="text-[#B42318] font-semibold">{{ r.error }}</span>
+            {% elif r.duplicate %}
+            <span class="text-[#B26A00] font-medium">Possible duplicate: {{ r.duplicate.customer.display_name }} ({{ r.duplicate.reason }})</span>
+            {% else %}
+            <span class="text-[#0E7A3E] font-medium">Ready</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</form>
+{% endif %}
+{% endblock %}

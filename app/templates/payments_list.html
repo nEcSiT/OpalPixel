@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% from "components/ui.html" import page_header, empty_state %}
+
+{% block title %}Payments — {{ company.name }}{% endblock %}
+
+{% block content %}
+{% call page_header("Payments" if is_admin_view else "My Payments", "All recorded payments and official receipts") %}
+  {% if is_admin_view %}
+  <a href="{{ url_for('exports.receipts_csv') }}" class="btn-secondary">
+    <span class="material-symbols-outlined text-[18px]">download</span>
+    <span>Export CSV</span>
+  </a>
+  {% endif %}
+{% endcall %}
+
+<!-- Filters -->
+<form method="GET" action="{{ url_for(list_endpoint) }}" class="card p-4 mb-4">
+  <div class="grid sm:grid-cols-2 lg:grid-cols-5 gap-3">
+    <div class="lg:col-span-2 relative">
+      <span class="material-symbols-outlined text-[18px] text-ink-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none">search</span>
+      <input type="search" name="q" value="{{ filters.q }}" placeholder="Receipt #, invoice #, customer, ref…" class="input-ui !pl-9" />
+    </div>
+    <select name="method" class="input-ui">
+      <option value="">All methods</option>
+      <option value="momo" {{ 'selected' if filters.method == 'momo' else '' }}>MoMo</option>
+      <option value="bank" {{ 'selected' if filters.method == 'bank' else '' }}>Bank transfer</option>
+      <option value="cash" {{ 'selected' if filters.method == 'cash' else '' }}>Cash</option>
+      <option value="other" {{ 'selected' if filters.method == 'other' else '' }}>Other</option>
+    </select>
+    <input type="date" name="date_from" value="{{ filters.date_from }}" class="input-ui" title="From date" />
+    <div class="flex gap-2">
+      <input type="date" name="date_to" value="{{ filters.date_to }}" class="input-ui flex-1" title="To date" />
+      <button type="submit" class="btn-secondary !px-3.5 shrink-0">Filter</button>
+    </div>
+  </div>
+</form>
+
+{% if receipts %}
+<div class="card overflow-hidden">
+  <div class="overflow-x-auto">
+    <table class="w-full text-left text-sm">
+      <thead class="bg-paper dark:bg-white/5 text-[11px] font-semibold uppercase tracking-wider text-ink-500 border-b border-ink-300/60 dark:border-darkborder">
+        <tr>
+          <th class="px-4 py-3">Receipt</th>
+          <th class="px-4 py-3">Date</th>
+          <th class="px-4 py-3">Customer</th>
+          <th class="px-4 py-3">Invoice</th>
+          <th class="px-4 py-3">Method</th>
+          <th class="px-4 py-3 text-right">Amount</th>
+          <th class="px-4 py-3 text-right">Actions</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-ink-300/50 dark:divide-darkborder">
+        {% for rec in receipts %}
+        {% set inv = invoices_map.get(rec.invoice_id|string) %}
+        {% set cust = customers_map.get((rec.customer_id or (inv.customer_id if inv else None))|string) %}
+        <tr class="hover:bg-ink-100/40 dark:hover:bg-white/5">
+          <td class="px-4 py-3 font-mono text-xs font-semibold">
+            <a href="{{ url_for('invoices.view_payment', receipt_id=rec.id) }}" class="text-ink-900 dark:text-white hover:text-opal-600">
+              {{ rec.receipt_number }}
+            </a>
+          </td>
+          <td class="px-4 py-3 text-xs text-ink-500 whitespace-nowrap">{{ rec.payment_date.strftime('%d %b %Y') if rec.payment_date else '—' }}</td>
+          <td class="px-4 py-3 text-xs">
+            {% if cust %}
+            <a href="{{ url_for('customers.profile', customer_id=cust.id) }}" class="font-medium hover:text-opal-600">{{ cust.display_name }}</a>
+            {% elif inv %}
+            <span class="font-medium">{{ inv.bill_to.name }}</span>
+            {% else %}
+            —
+            {% endif %}
+          </td>
+          <td class="px-4 py-3 font-mono text-xs">
+            {% if inv %}
+            <a href="{{ url_for('invoices.view', invoice_id=inv.id) }}" class="text-opal-600 hover:underline">{{ inv.invoice_number }}</a>
+            {% else %}
+            —
+            {% endif %}
+          </td>
+          <td class="px-4 py-3 text-xs">
+            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-ink-100 dark:bg-white/10 text-ink-700 dark:text-[#ECEDEF] uppercase">
+              {{ rec.method or 'momo' }}
+            </span>
+            {% if rec.reference %}
+            <span class="text-[11px] text-ink-500 ml-1">{{ rec.reference }}</span>
+            {% endif %}
+          </td>
+          <td class="px-4 py-3 text-right text-xs font-semibold tabular-nums whitespace-nowrap">{{ rec.amount_minor|money }}</td>
+          <td class="px-4 py-3 text-right whitespace-nowrap space-x-1">
+            <a href="{{ url_for('invoices.view_payment', receipt_id=rec.id) }}" class="btn-ghost !min-h-[32px] !px-2 text-xs">View</a>
+            <a href="{{ url_for('invoices.receipt_pdf', receipt_id=rec.id) }}" class="btn-ghost !min-h-[32px] !px-2 text-xs" title="Download PDF">
+              <span class="material-symbols-outlined text-[16px]">picture_as_pdf</span>
+            </a>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% if pages > 1 %}
+<div class="mt-4 flex items-center justify-between text-xs text-ink-500">
+  <span>Showing page {{ page }} of {{ pages }} ({{ total }} total)</span>
+  <div class="flex items-center gap-1.5">
+    {% if page > 1 %}
+    <a href="{{ url_for(list_endpoint, page=page-1, q=filters.q, method=filters.method, date_from=filters.date_from, date_to=filters.date_to) }}" class="btn-secondary !min-h-[34px] !px-3">Previous</a>
+    {% endif %}
+    {% if page < pages %}
+    <a href="{{ url_for(list_endpoint, page=page+1, q=filters.q, method=filters.method, date_from=filters.date_from, date_to=filters.date_to) }}" class="btn-secondary !min-h-[34px] !px-3">Next</a>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+
+{% else %}
+  {% call empty_state("payments", "No payments recorded", "Payments appear here when deposits or balances are recorded on invoices.") %}
+  {% endcall %}
+{% endif %}
+{% endblock %}

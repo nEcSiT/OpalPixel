@@ -1,0 +1,132 @@
+{% from "components/ui.html" import status_pill %}
+<!DOCTYPE html>
+<html lang="en" class="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Invoice {{ invoice.invoice_number }} — {{ company.name }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;600;700&text=%E2%82%B5&display=swap" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" />
+  <style>
+    @page { size: A4; margin: 12mm; }
+    @media print { .no-print { display: none !important; } }
+  </style>
+</head>
+<body class="bg-paper text-ink-900 min-h-screen py-8 px-4">
+  {% set bt = invoice.bill_to %}
+  <div class="max-w-3xl mx-auto space-y-5">
+    <div class="no-print flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5">
+        <span class="font-mono text-sm font-semibold">{{ invoice.invoice_number }}</span>
+        {{ status_pill(invoice.status, invoice.is_overdue) }}
+      </div>
+      <div class="flex items-center gap-2">
+        <a href="{{ url_for('invoices.public_pdf', token=token) }}" class="btn-primary">
+          <span class="material-symbols-outlined text-[18px]">picture_as_pdf</span>
+          <span>Download PDF</span>
+        </a>
+        <button type="button" onclick="window.print()" class="btn-secondary">
+          <span class="material-symbols-outlined text-[18px]">print</span>
+          <span>Print</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="card p-8 bg-white relative overflow-hidden">
+      {% if (invoice.status or '')|lower == 'void' %}
+      <div class="absolute inset-0 flex items-center justify-center pointer-events-none">
+        <span class="text-7xl font-black text-[#B42318]/15 -rotate-12 tracking-widest">VOID</span>
+      </div>
+      {% elif invoice.balance_minor == 0 and (invoice.status or '')|lower == 'paid' %}
+      <div class="absolute inset-0 flex items-center justify-center pointer-events-none">
+        <span class="text-7xl font-black text-[#0E7A3E]/10 -rotate-12 tracking-widest">PAID</span>
+      </div>
+      {% endif %}
+
+      <div class="flex flex-col sm:flex-row justify-between gap-6 pb-6 mb-6 border-b-2 border-opal-600">
+        <div class="space-y-2">
+          <img src="{{ company.logo_url if company.logo_url else url_for('static', filename='uploads/Logo opalpixel_1.png') }}" alt="{{ company.name }}" class="h-12 w-auto object-contain" />
+          <div class="text-xs text-ink-500 space-y-0.5">
+            <div class="font-semibold text-ink-900">{{ company.name }}</div>
+            {% if company.address %}<div>{{ company.address }}</div>{% endif %}
+            {% if company.phones %}<div>{{ company.phones }}</div>{% endif %}
+            {% if company.email %}<div>{{ company.email }}</div>{% endif %}
+          </div>
+        </div>
+        <div class="sm:text-right">
+          <div class="text-3xl font-bold tracking-tight text-ink-900">INVOICE</div>
+          <div class="font-mono text-sm font-semibold text-opal-600 mt-1">{{ invoice.invoice_number }}</div>
+          <div class="text-xs text-ink-500 mt-2 space-y-0.5">
+            <div>Issued: {{ (invoice.issue_date or invoice.date_created).strftime('%d %b %Y') if (invoice.issue_date or invoice.date_created) else '—' }}</div>
+            {% if invoice.due_date %}<div>Due: {{ invoice.due_date.strftime('%d %b %Y') }}</div>{% endif %}
+          </div>
+        </div>
+      </div>
+
+      <div class="mb-6">
+        <div class="text-[11px] font-semibold uppercase tracking-wider text-ink-500 mb-1">Bill to</div>
+        <div class="text-base font-semibold text-ink-900">{{ bt.name }}</div>
+        {% if bt.company and bt.company != bt.name %}<div class="text-xs text-ink-700">{{ bt.company }}</div>{% endif %}
+        {% if bt.address %}<div class="text-xs text-ink-500">{{ bt.address }}</div>{% endif %}
+        {% if bt.phone %}<div class="text-xs text-ink-500">{{ bt.phone }}</div>{% endif %}
+        {% if bt.email %}<div class="text-xs text-ink-500">{{ bt.email }}</div>{% endif %}
+      </div>
+
+      <table class="w-full text-left border-collapse mb-6">
+        <thead>
+          <tr class="border-b-2 border-ink-900 text-[11px] font-semibold uppercase tracking-wider text-ink-500">
+            <th class="py-2.5 pr-3">Description</th>
+            <th class="py-2.5 px-3 text-center">Qty</th>
+            <th class="py-2.5 px-3 text-right">Unit price</th>
+            <th class="py-2.5 pl-3 text-right">Total</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-ink-100 text-sm">
+          {% for item in invoice.items %}
+          <tr>
+            <td class="py-3 pr-3 font-medium">{{ item.description }}</td>
+            <td class="py-3 px-3 text-center tabular-nums">{{ item.quantity }}</td>
+            <td class="py-3 px-3 text-right tabular-nums">{{ item.unit_price_minor|money }}</td>
+            <td class="py-3 pl-3 text-right font-semibold tabular-nums">{{ item.line_total_minor|money }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+
+      <div class="flex justify-end mb-6">
+        <div class="w-full max-w-xs space-y-1.5 text-sm">
+          <div class="flex justify-between text-ink-500"><span>Subtotal</span><span class="tabular-nums">{{ invoice.subtotal_minor|money }}</span></div>
+          {% if invoice.discount_minor %}
+          <div class="flex justify-between text-ink-500"><span>Discount</span><span class="tabular-nums">-{{ invoice.discount_minor|money }}</span></div>
+          {% endif %}
+          {% if invoice.tax_rate_bp %}
+          <div class="flex justify-between text-ink-500"><span>Tax ({{ '%.2f'|format(invoice.tax_rate_bp / 100.0) }}%)</span><span class="tabular-nums">{{ invoice.tax_amount_minor|money }}</span></div>
+          {% endif %}
+          <div class="flex justify-between text-base font-bold pt-2 border-t border-ink-300">
+            <span>Total</span><span class="tabular-nums">{{ invoice.total_minor|money }}</span>
+          </div>
+          <div class="flex justify-between text-xs text-ink-500">
+            <span>Paid to date</span><span class="tabular-nums">{{ invoice.paid_minor|money }}</span>
+          </div>
+          <div class="flex justify-between text-sm font-bold text-opal-600">
+            <span>Balance due</span><span class="tabular-nums">{{ invoice.balance_minor|money }}</span>
+          </div>
+        </div>
+      </div>
+
+      {% if company.payment_accounts %}
+      <div class="pt-5 border-t border-ink-100 grid sm:grid-cols-2 gap-4 text-xs text-ink-500">
+        {% for acc in company.payment_accounts %}
+        <div>
+          <div class="font-semibold text-ink-900">{{ acc.label }} ({{ acc.kind|upper }})</div>
+          <div>{{ acc.number }}{% if acc.account_name %} · {{ acc.account_name }}{% endif %}</div>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</body>
+</html>

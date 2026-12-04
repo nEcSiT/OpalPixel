@@ -1,0 +1,271 @@
+{% from "components/ui.html" import avatar %}
+<!DOCTYPE html>
+<html lang="en" class="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{% block title %}{{ company.name or 'OpalPixel' }}{% endblock %}</title>
+  <link rel="icon" type="image/png" href="{{ url_for('static', filename='uploads/Logo opalpixel_1.png') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;600;700&text=%E2%82%B5&display=swap" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" />
+  <script src="{{ url_for('static', filename='vendor/htmx.min.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='vendor/alpine.min.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='vendor/chart.umd.min.js') }}"></script>
+  <script>
+    (function () {
+      const theme = localStorage.getItem('opalpixel-theme');
+      if (theme === 'dark') {
+        document.documentElement.classList.add('dark');
+        document.documentElement.classList.remove('light');
+      }
+    })();
+  </script>
+  {% block head %}{% endblock %}
+</head>
+<body class="bg-paper dark:bg-darkbg text-ink-900 dark:text-[#ECEDEF] min-h-screen flex overflow-x-hidden">
+  {% set is_admin = current_user.is_authenticated and current_user.role == 'admin' %}
+  {% set ep = request.endpoint or '' %}
+
+  <!-- Mobile sidebar backdrop -->
+  <div id="sidebarOverlay" class="fixed inset-0 bg-black/40 z-40 hidden lg:hidden" onclick="toggleMobileSidebar()"></div>
+
+  <!-- Sidebar -->
+  <aside id="sidebar" class="sidebar-wrap fixed lg:sticky top-0 left-0 z-50 w-[236px] bg-white dark:bg-darkcard border-r border-ink-300/70 dark:border-darkborder flex flex-col h-screen shrink-0 -translate-x-full lg:translate-x-0">
+    <div class="px-5 py-5 flex items-center justify-between">
+      <a href="{{ url_for('admin.dashboard' if is_admin else 'worker.dashboard') }}" class="flex items-center gap-2.5">
+        <img src="{{ company.logo_url if company.logo_url else url_for('static', filename='uploads/Logo opalpixel_1.png') }}" alt="{{ company.name }}" class="size-8 object-contain dark:invert shrink-0">
+        <div class="sidebar-header-text leading-tight">
+          <div class="text-[15px] font-bold tracking-tight text-ink-900 dark:text-white">{{ company.name or 'OpalPixel' }}</div>
+          <div class="text-[11px] text-ink-500 dark:text-[#9A9EA8]">{{ company.tagline or 'Creative Branding' }}</div>
+        </div>
+      </a>
+      <button type="button" onclick="toggleSidebarCollapse()" class="hidden lg:inline-flex p-1.5 rounded-[10px] text-ink-500 hover:bg-ink-100 dark:hover:bg-white/5" title="Collapse sidebar">
+        <span class="material-symbols-outlined text-[18px]">dock_to_left</span>
+      </button>
+    </div>
+
+    <nav class="flex-1 overflow-y-auto px-3 py-2 space-y-1">
+      <div class="sidebar-section-title px-3 pt-1 pb-1 text-[11px] font-semibold uppercase tracking-wider text-ink-500 dark:text-[#9A9EA8]">Work</div>
+
+      <a href="{{ url_for('admin.dashboard' if is_admin else 'worker.dashboard') }}"
+         class="nav-link flex items-center gap-2.5 px-3 min-h-[40px] rounded-[10px] text-sm text-ink-700 dark:text-[#ECEDEF] hover:bg-ink-100 dark:hover:bg-white/5 {% if ep in ['admin.dashboard', 'worker.dashboard'] %}nav-active{% endif %}">
+        <span class="material-symbols-outlined text-[19px]">dashboard</span>
+        <span class="nav-label">Dashboard</span>
+      </a>
+
+      <a href="{{ url_for('admin.invoices_list' if is_admin else 'worker.my_invoices') }}"
+         class="nav-link flex items-center gap-2.5 px-3 min-h-[40px] rounded-[10px] text-sm text-ink-700 dark:text-[#ECEDEF] hover:bg-ink-100 dark:hover:bg-white/5 {% if ep.startswith('invoices.') or ep in ['admin.invoices_list', 'worker.my_invoices'] %}nav-active{% endif %}">
+        <span class="material-symbols-outlined text-[19px]">receipt_long</span>
+        <span class="nav-label">Invoices</span>
+      </a>
+
+      {% if 'customers.list_customers' in view_endpoints %}
+      <a href="{{ url_for('customers.list_customers') }}"
+         class="nav-link flex items-center gap-2.5 px-3 min-h-[40px] rounded-[10px] text-sm text-ink-700 dark:text-[#ECEDEF] hover:bg-ink-100 dark:hover:bg-white/5 {% if ep.startswith('customers.') %}nav-active{% endif %}">
+        <span class="material-symbols-outlined text-[19px]">group</span>
+        <span class="nav-label">Customers</span>
+      </a>
+      {% endif %}
+
+      <a href="{{ url_for('admin.receipts_list' if is_admin else 'worker.my_receipts') }}"
+         class="nav-link flex items-center gap-2.5 px-3 min-h-[40px] rounded-[10px] text-sm text-ink-700 dark:text-[#ECEDEF] hover:bg-ink-100 dark:hover:bg-white/5 {% if ep in ['admin.receipts_list', 'worker.my_receipts', 'admin.payments_list'] %}nav-active{% endif %}">
+        <span class="material-symbols-outlined text-[19px]">payments</span>
+        <span class="nav-label">Payments</span>
+      </a>
+
+      {% if 'catalog.list_catalog' in view_endpoints %}
+      <a href="{{ url_for('catalog.list_catalog') }}"
+         class="nav-link flex items-center gap-2.5 px-3 min-h-[40px] rounded-[10px] text-sm text-ink-700 dark:text-[#ECEDEF] hover:bg-ink-100 dark:hover:bg-white/5 {% if ep.startswith('catalog.') %}nav-active{% endif %}">
+        <span class="material-symbols-outlined text-[19px]">design_services</span>
+        <span class="nav-label">Services</span>
+      </a>
+      {% endif %}
+
+      {% if is_admin %}
+      <div class="sidebar-section-title px-3 pt-4 pb-1 text-[11px] font-semibold uppercase tracking-wider text-ink-500 dark:text-[#9A9EA8]">Insights</div>
+
+      <a href="{{ url_for('admin.reports') }}"
+         class="nav-link flex items-center gap-2.5 px-3 min-h-[40px] rounded-[10px] text-sm text-ink-700 dark:text-[#ECEDEF] hover:bg-ink-100 dark:hover:bg-white/5 {% if ep == 'admin.reports' %}nav-active{% endif %}">
+        <span class="material-symbols-outlined text-[19px]">bar_chart</span>
+        <span class="nav-label">Reports</span>
+      </a>
+
+      <a href="{{ url_for('admin.activity_log') if 'admin.activity_log' in view_endpoints else url_for('admin.document_logs') }}"
+         class="nav-link flex items-center gap-2.5 px-3 min-h-[40px] rounded-[10px] text-sm text-ink-700 dark:text-[#ECEDEF] hover:bg-ink-100 dark:hover:bg-white/5 {% if ep in ['admin.activity_log', 'admin.document_logs'] %}nav-active{% endif %}">
+        <span class="material-symbols-outlined text-[19px]">history</span>
+        <span class="nav-label">Activity</span>
+      </a>
+
+      <div class="sidebar-section-title px-3 pt-4 pb-1 text-[11px] font-semibold uppercase tracking-wider text-ink-500 dark:text-[#9A9EA8]">Admin</div>
+
+      <a href="{{ url_for('admin.team_list') if 'admin.team' not in view_endpoints else url_for('admin.team') }}"
+         class="nav-link flex items-center justify-between px-3 min-h-[40px] rounded-[10px] text-sm text-ink-700 dark:text-[#ECEDEF] hover:bg-ink-100 dark:hover:bg-white/5 {% if ep in ['admin.team', 'admin.team_list', 'admin.user_management', 'admin.password_requests', 'admin.edit_user'] %}nav-active{% endif %}">
+        <span class="flex items-center gap-2.5">
+          <span class="material-symbols-outlined text-[19px]">badge</span>
+          <span class="nav-label">Team</span>
+        </span>
+        {% if pending_reset_count %}
+        <span class="nav-label px-1.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#FDE7E5] text-[#B42318]">{{ pending_reset_count }}</span>
+        {% endif %}
+      </a>
+
+      <a href="{{ url_for('admin.settings') }}"
+         class="nav-link flex items-center gap-2.5 px-3 min-h-[40px] rounded-[10px] text-sm text-ink-700 dark:text-[#ECEDEF] hover:bg-ink-100 dark:hover:bg-white/5 {% if ep == 'admin.settings' %}nav-active{% endif %}">
+        <span class="material-symbols-outlined text-[19px]">settings</span>
+        <span class="nav-label">Settings</span>
+      </a>
+      {% endif %}
+    </nav>
+
+    <!-- Sidebar footer: current user -->
+    <div class="p-3 border-t border-ink-300/60 dark:border-darkborder">
+      <div class="flex items-center justify-between gap-2 px-2 py-1.5">
+        <div class="flex items-center gap-2.5 min-w-0">
+          {{ avatar(current_user.full_name, current_user.image_path, 'size-8') }}
+          <div class="sidebar-user-info min-w-0">
+            <div class="text-xs font-semibold text-ink-900 dark:text-white truncate">{{ current_user.full_name }}</div>
+            <div class="text-[11px] text-ink-500 dark:text-[#9A9EA8] capitalize">{{ current_user.role }}</div>
+          </div>
+        </div>
+        <a href="{{ url_for('auth.logout') }}" class="p-1.5 rounded-[10px] text-ink-500 hover:text-[#B42318] hover:bg-[#FDE7E5]/50" title="Sign out">
+          <span class="material-symbols-outlined text-[18px]">logout</span>
+        </a>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Main column -->
+  <div class="flex-1 flex flex-col min-w-0 pb-20 lg:pb-0">
+    <!-- Top bar -->
+    <header class="no-print sticky top-0 z-30 h-14 bg-paper/90 dark:bg-darkbg/90 backdrop-blur border-b border-ink-300/60 dark:border-darkborder px-4 lg:px-6 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2 flex-1 max-w-md">
+        <button type="button" onclick="toggleMobileSidebar()" class="lg:hidden p-2 rounded-[10px] hover:bg-ink-100 dark:hover:bg-white/5" aria-label="Menu">
+          <span class="material-symbols-outlined text-[20px]">menu</span>
+        </button>
+        {% if 'admin.global_search' in view_endpoints %}
+        <div class="relative flex-1" x-data="{ open: false }">
+          <span class="material-symbols-outlined text-[18px] text-ink-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none">search</span>
+          <input type="search" name="q" placeholder="Search customers, invoices, receipts…"
+                 hx-get="{{ url_for('admin.global_search') }}"
+                 hx-trigger="keyup changed delay:250ms"
+                 hx-target="#globalSearchResults"
+                 @focus="open = true"
+                 @keydown.escape="open = false"
+                 class="w-full h-9 pl-9 pr-3 rounded-[10px] border border-ink-300/80 dark:border-darkborder bg-white dark:bg-darkcard text-xs focus:outline-none focus:ring-2 focus:ring-opal-600" />
+          <div id="globalSearchResults" x-show="open" @click.outside="open = false"
+               class="absolute left-0 right-0 mt-1.5 bg-white dark:bg-darkcard border border-ink-300 dark:border-darkborder rounded-[10px] shadow-lg overflow-hidden z-50 empty:hidden"></div>
+        </div>
+        {% endif %}
+      </div>
+
+      <div class="flex items-center gap-2">
+        <div class="relative" x-data="{ open: false }">
+          <button type="button" @click="open = !open" class="btn-primary !min-h-[36px] !px-3.5 text-xs">
+            <span class="material-symbols-outlined text-[16px]">add</span>
+            <span>New</span>
+            <span class="material-symbols-outlined text-[16px]">expand_more</span>
+          </button>
+          <div x-show="open" @click.outside="open = false" x-cloak
+               class="absolute right-0 mt-1.5 w-44 bg-white dark:bg-darkcard border border-ink-300 dark:border-darkborder rounded-[10px] shadow-lg py-1 z-50">
+            <a href="{{ url_for('invoices.create') }}" class="flex items-center gap-2 px-3 py-2 text-xs font-medium hover:bg-ink-100 dark:hover:bg-white/5">
+              <span class="material-symbols-outlined text-[16px]">receipt_long</span>
+              New invoice
+            </a>
+            {% if 'customers.create_customer' in view_endpoints %}
+            <a href="{{ url_for('customers.list_customers') }}?new=1" class="flex items-center gap-2 px-3 py-2 text-xs font-medium hover:bg-ink-100 dark:hover:bg-white/5">
+              <span class="material-symbols-outlined text-[16px]">person_add</span>
+              New customer
+            </a>
+            {% endif %}
+          </div>
+        </div>
+
+        <button type="button" onclick="toggleTheme()" class="p-2 rounded-[10px] text-ink-500 hover:bg-ink-100 dark:hover:bg-white/5" title="Toggle dark mode">
+          <span id="themeIcon" class="material-symbols-outlined text-[20px]">dark_mode</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Page content -->
+    <main class="flex-1 p-4 lg:p-6 max-w-[1320px] w-full mx-auto">
+      {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+      <div class="no-print mb-5 space-y-2" id="toastContainer">
+        {% for category, message in messages %}
+        <div class="px-4 py-2.5 rounded-[10px] text-xs font-medium border flex items-center justify-between gap-3 {% if category == 'error' %}bg-[#FDE7E5] text-[#B42318] border-[#B42318]/20{% else %}bg-opal-100 text-opal-600 border-opal-600/20{% endif %}">
+          <span>{{ message }}</span>
+          <button type="button" onclick="this.parentElement.remove()" class="opacity-70 hover:opacity-100">
+            <span class="material-symbols-outlined text-[16px]">close</span>
+          </button>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+      {% endwith %}
+
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+
+  <!-- Mobile bottom tab bar -->
+  <nav class="no-print lg:hidden fixed bottom-0 inset-x-0 z-40 h-16 bg-white dark:bg-darkcard border-t border-ink-300/70 dark:border-darkborder grid grid-cols-5 items-center text-[11px] font-medium">
+    <a href="{{ url_for('admin.dashboard' if is_admin else 'worker.dashboard') }}" class="flex flex-col items-center justify-center gap-0.5 {% if ep in ['admin.dashboard', 'worker.dashboard'] %}text-opal-600{% else %}text-ink-500{% endif %}">
+      <span class="material-symbols-outlined text-[20px]">home</span>
+      <span>Home</span>
+    </a>
+    <a href="{{ url_for('admin.invoices_list' if is_admin else 'worker.my_invoices') }}" class="flex flex-col items-center justify-center gap-0.5 {% if ep in ['admin.invoices_list', 'worker.my_invoices'] %}text-opal-600{% else %}text-ink-500{% endif %}">
+      <span class="material-symbols-outlined text-[20px]">receipt_long</span>
+      <span>Invoices</span>
+    </a>
+    <a href="{{ url_for('invoices.create') }}" class="flex flex-col items-center justify-center">
+      <span class="size-10 rounded-full bg-ink-900 dark:bg-white text-white dark:text-ink-900 flex items-center justify-center shadow">
+        <span class="material-symbols-outlined text-[20px]">add</span>
+      </span>
+    </a>
+    {% if 'customers.list_customers' in view_endpoints %}
+    <a href="{{ url_for('customers.list_customers') }}" class="flex flex-col items-center justify-center gap-0.5 {% if ep.startswith('customers.') %}text-opal-600{% else %}text-ink-500{% endif %}">
+      <span class="material-symbols-outlined text-[20px]">group</span>
+      <span>Customers</span>
+    </a>
+    {% else %}
+    <a href="{{ url_for('admin.receipts_list' if is_admin else 'worker.my_receipts') }}" class="flex flex-col items-center justify-center gap-0.5 {% if ep in ['admin.receipts_list', 'worker.my_receipts'] %}text-opal-600{% else %}text-ink-500{% endif %}">
+      <span class="material-symbols-outlined text-[20px]">payments</span>
+      <span>Payments</span>
+    </a>
+    {% endif %}
+    <button type="button" onclick="toggleMobileSidebar()" class="flex flex-col items-center justify-center gap-0.5 text-ink-500">
+      <span class="material-symbols-outlined text-[20px]">more_horiz</span>
+      <span>More</span>
+    </button>
+  </nav>
+
+  <script>
+    function toggleMobileSidebar() {
+      const sb = document.getElementById('sidebar');
+      const ov = document.getElementById('sidebarOverlay');
+      sb.classList.toggle('-translate-x-full');
+      ov.classList.toggle('hidden');
+    }
+    function toggleSidebarCollapse() {
+      document.getElementById('sidebar').classList.toggle('collapsed');
+    }
+    function toggleTheme() {
+      const html = document.documentElement;
+      const isDark = html.classList.toggle('dark');
+      html.classList.toggle('light', !isDark);
+      localStorage.setItem('opalpixel-theme', isDark ? 'dark' : 'light');
+      const icon = document.getElementById('themeIcon');
+      if (icon) icon.textContent = isDark ? 'light_mode' : 'dark_mode';
+    }
+    (function () {
+      const icon = document.getElementById('themeIcon');
+      if (icon && document.documentElement.classList.contains('dark')) {
+        icon.textContent = 'light_mode';
+      }
+    })();
+  </script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

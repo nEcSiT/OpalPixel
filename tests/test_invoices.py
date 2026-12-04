@@ -65,7 +65,7 @@ def test_create_invoice_web(client, worker_user):
 
     inv = Invoice.objects(client_name="Acme Corp").first()
     assert inv is not None
-    assert inv.status == "Pending"
+    assert inv.status == "sent"
     assert len(inv.items) == 2
     assert inv.user_id == worker_user.id
     # Item 1: 2 * 500 = 1000
@@ -90,7 +90,7 @@ def test_pay_invoice_generates_receipt(client, worker_user):
         invoice_number="OPL-0010-26",
         client_name="Pay Me Ltd",
         amount=750.0,
-        status="Pending",
+        status="sent",
         user_id=worker_user.id,
     ).save()
 
@@ -101,7 +101,7 @@ def test_pay_invoice_generates_receipt(client, worker_user):
     assert res.status_code == 200
 
     inv.reload()
-    assert inv.status == "Paid"
+    assert inv.status == "paid"
 
     receipt = Receipt.objects(invoice_id=inv.id).first()
     assert receipt is not None
@@ -137,22 +137,22 @@ def test_delete_invoice_restrictions(client, worker_user, admin_user):
     assert res.status_code == 200
     assert Invoice.objects(id=inv1.id).first() is None
 
-    # Paid invoice cannot be deleted by worker
+    # Paid invoice cannot be deleted by worker or admin (must void instead)
     inv_paid = Invoice(
         invoice_number="OPL-0021-26",
         client_name="Paid Client",
         amount=500.0,
-        status="Paid",
+        status="paid",
         user_id=worker_user.id,
     ).save()
-    Receipt(invoice_id=inv_paid.id, amount_paid=500.0, receipt_number="REC-0021").save()
+    Receipt(invoice_id=inv_paid.id, amount_paid=500.0, receipt_number="REC-0021-26").save()
 
     res = client.post(f"/delete/{inv_paid.id}", follow_redirects=True)
     assert res.status_code == 200
-    assert b"Cannot delete a paid invoice" in res.data
+    assert b"Void it instead" in res.data
     assert Invoice.objects(id=inv_paid.id).first() is not None
 
-    # Log out worker, then log in as admin and delete the paid invoice
+    # Log out worker, then log in as admin: admin also cannot delete a paid invoice, must void it
     client.get("/logout")
     client.post(
         "/login",
@@ -164,5 +164,18 @@ def test_delete_invoice_restrictions(client, worker_user, admin_user):
     )
     res = client.post(f"/delete/{inv_paid.id}", follow_redirects=True)
     assert res.status_code == 200
-    assert Invoice.objects(id=inv_paid.id).first() is None
-    assert Receipt.objects(invoice_id=inv_paid.id).first() is None
+    assert b"Void it instead" in res.data
+    assert Invoice.objects(id=inv_paid.id).first() is not None
+    assert Receipt.objects(invoice_id=inv_paid.id).first() is not None
+
+    # Admin can void the paid invoice, preserving the invoice and its receipts
+    res_void = client.post(
+        f"/invoices/{inv_paid.id}/void",
+        data={"reason": "Customer refunded"},
+        follow_redirects=True,
+    )
+    assert res_void.status_code == 200
+    inv_paid.reload()
+    assert inv_paid.status == "void"
+    assert inv_paid.void_reason == "Customer refunded"
+    assert Receipt.objects(invoice_id=inv_paid.id).first() is not None

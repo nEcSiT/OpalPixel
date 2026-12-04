@@ -1,0 +1,50 @@
+{% if customers or invoices or receipts %}
+<div class="divide-y divide-ink-100 dark:divide-darkborder max-h-96 overflow-y-auto text-xs">
+  {% if customers %}
+  <div class="p-2">
+    <div class="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-ink-500">Customers</div>
+    {% for c in customers %}
+    <a href="{{ url_for('customers.profile', customer_id=c.id) }}" class="flex items-center justify-between px-2.5 py-2 rounded-[8px] hover:bg-ink-100 dark:hover:bg-white/5">
+      <div>
+        <div class="font-medium text-ink-900 dark:text-white">{{ c.display_name }}</div>
+        <div class="text-[11px] text-ink-500">{{ c.phone or c.email or '' }}</div>
+      </div>
+      <span class="font-mono text-[11px] text-ink-500">{{ c.customer_number }}</span>
+    </a>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {% if invoices %}
+  <div class="p-2">
+    <div class="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-ink-500">Invoices</div>
+    {% for inv in invoices %}
+    <a href="{{ url_for('invoices.view', invoice_id=inv.id) }}" class="flex items-center justify-between px-2.5 py-2 rounded-[8px] hover:bg-ink-100 dark:hover:bg-white/5">
+      <div>
+        <div class="font-mono font-medium text-ink-900 dark:text-white">{{ inv.invoice_number }}</div>
+        <div class="text-[11px] text-ink-500">{{ inv.bill_to.name }}</div>
+      </div>
+      <span class="tabular-nums font-medium text-ink-900 dark:text-white">{{ inv.total_minor|money }}</span>
+    </a>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {% if receipts %}
+  <div class="p-2">
+    <div class="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-ink-500">Payments</div>
+    {% for rec in receipts %}
+    <a href="{{ url_for('invoices.view_payment', receipt_id=rec.id) }}" class="flex items-center justify-between px-2.5 py-2 rounded-[8px] hover:bg-ink-100 dark:hover:bg-white/5">
+      <div>
+        <div class="font-mono font-medium text-ink-900 dark:text-white">{{ rec.receipt_number }}</div>
+        <div class="text-[11px] text-ink-500">{{ rec.method|upper }}{% if rec.reference %} · {{ rec.reference }}{% endif %}</div>
+      </div>
+      <span class="tabular-nums font-medium text-ink-900 dark:text-white">{{ rec.amount_minor|money }}</span>
+    </a>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+{% else %}
+<div class="px-4 py-3 text-xs text-ink-500">No matches for "{{ q }}"</div>
+{% endif %}

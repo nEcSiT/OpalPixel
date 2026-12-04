@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% from "components/ui.html" import page_header, empty_state %}
+
+{% block title %}Activity log — {{ company.name }}{% endblock %}
+
+{% block content %}
+{% call page_header("Activity log", "Audit trail across invoices, payments, customers, team, and settings") %}
+{% endcall %}
+
+<!-- Filters -->
+<form method="GET" action="{{ url_for('admin.activity_log') }}" class="card p-4 mb-4">
+  <div class="grid sm:grid-cols-2 lg:grid-cols-5 gap-3">
+    <select name="actor" class="input-ui">
+      <option value="">All staff</option>
+      {% for a in actors %}
+      <option value="{{ a.id }}" {{ 'selected' if filters.actor == (a.id|string) else '' }}>{{ a.full_name }} ({{ a.worker_id }})</option>
+      {% endfor %}
+    </select>
+    <select name="type" class="input-ui">
+      <option value="">All event types</option>
+      <option value="invoice." {{ 'selected' if filters.type == 'invoice.' else '' }}>Invoices &amp; payments</option>
+      <option value="customer." {{ 'selected' if filters.type == 'customer.' else '' }}>Customers</option>
+      <option value="user." {{ 'selected' if filters.type == 'user.' else '' }}>Team &amp; auth</option>
+      <option value="settings." {{ 'selected' if filters.type == 'settings.' else '' }}>Settings</option>
+    </select>
+    <input type="date" name="date_from" value="{{ filters.date_from }}" class="input-ui" title="From date" />
+    <input type="date" name="date_to" value="{{ filters.date_to }}" class="input-ui" title="To date" />
+    <div class="flex gap-2">
+      <button type="submit" class="btn-secondary flex-1">Filter</button>
+      <a href="{{ url_for('admin.activity_log') }}" class="btn-ghost">Reset</a>
+    </div>
+  </div>
+</form>
+
+{% if logs %}
+<div class="card overflow-hidden">
+  <div class="divide-y divide-ink-300/50 dark:divide-darkborder">
+    {% for entry in logs %}
+    {% set actor = users_map.get(entry.actor_id|string) if entry.actor_id else None %}
+    <div class="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-ink-100/40 dark:hover:bg-white/5">
+      <div class="flex items-start gap-3 min-w-0">
+        <span class="mt-0.5 size-2 rounded-full bg-opal-600 shrink-0"></span>
+        <div class="min-w-0">
+          <div class="text-sm text-ink-900 dark:text-white">
+            <span class="font-semibold">{{ actor.full_name if actor else 'System' }}</span>
+            <span class="text-ink-700 dark:text-[#ECEDEF]"> — {{ entry.summary }}</span>
+          </div>
+          <div class="text-[11px] font-mono text-ink-500 mt-0.5">{{ entry.action }}</div>
+        </div>
+      </div>
+      <div class="text-xs text-ink-500 whitespace-nowrap shrink-0">
+        {{ entry.created_at.strftime('%d %b %Y %H:%M') if entry.created_at else '' }}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+
+{% if pages > 1 %}
+<div class="mt-4 flex items-center justify-between text-xs text-ink-500">
+  <span>Showing page {{ page }} of {{ pages }} ({{ total }} events)</span>
+  <div class="flex items-center gap-1.5">
+    {% if page > 1 %}
+    <a href="{{ url_for('admin.activity_log', page=page-1, actor=filters.actor, type=filters.type, date_from=filters.date_from, date_to=filters.date_to) }}" class="btn-secondary !min-h-[34px] !px-3">Previous</a>
+    {% endif %}
+    {% if page < pages %}
+    <a href="{{ url_for('admin.activity_log', page=page+1, actor=filters.actor, type=filters.type, date_from=filters.date_from, date_to=filters.date_to) }}" class="btn-secondary !min-h-[34px] !px-3">Next</a>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+
+{% else %}
+  {% call empty_state("history", "No activity events yet", "Actions on invoices, payments, customers, and team members are recorded here.") %}
+  {% endcall %}
+{% endif %}
+{% endblock %}

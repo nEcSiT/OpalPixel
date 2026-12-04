@@ -1,145 +1,302 @@
-{% extends "base_admin.html" %}
+{% extends "base.html" %}
+{% from "components/ui.html" import page_header %}
+
+{% block title %}Settings — {{ company.name }}{% endblock %}
+
 {% block content %}
-<div class="max-w-4xl mx-auto">
-  <div class="mb-8">
-    <h2 class="text-2xl font-extrabold tracking-tight dark:text-white">Settings</h2>
-    <p class="text-neutral-500 dark:text-neutral-400 font-medium">Manage your account and system preferences</p>
+<div x-data="{ tab: '{{ active_tab or 'business' }}' }">
+  {% call page_header('Settings', 'Manage business details, payment accounts, invoicing defaults, and system status.') %}
+  {% endcall %}
+
+  <!-- Tabs -->
+  <div class="flex flex-wrap gap-6 border-b border-ink-300/70 dark:border-darkborder mb-6 text-sm">
+    <button type="button" @click="tab = 'business'" :class="tab === 'business' ? 'text-opal-600 border-b-2 border-opal-600 font-semibold' : 'text-ink-500 hover:text-ink-900'" class="pb-3 transition-colors">Business</button>
+    <button type="button" @click="tab = 'payment_accounts'" :class="tab === 'payment_accounts' ? 'text-opal-600 border-b-2 border-opal-600 font-semibold' : 'text-ink-500 hover:text-ink-900'" class="pb-3 transition-colors">Payment accounts</button>
+    <button type="button" @click="tab = 'invoicing'" :class="tab === 'invoicing' ? 'text-opal-600 border-b-2 border-opal-600 font-semibold' : 'text-ink-500 hover:text-ink-900'" class="pb-3 transition-colors">Invoicing</button>
+    <button type="button" @click="tab = 'customers'" :class="tab === 'customers' ? 'text-opal-600 border-b-2 border-opal-600 font-semibold' : 'text-ink-500 hover:text-ink-900'" class="pb-3 transition-colors">Customers</button>
+    <button type="button" @click="tab = 'system'" :class="tab === 'system' ? 'text-opal-600 border-b-2 border-opal-600 font-semibold' : 'text-ink-500 hover:text-ink-900'" class="pb-3 transition-colors">System</button>
   </div>
 
-  <!-- Profile Section -->
-  <div class="bg-white dark:bg-[#181a20] rounded-xl border border-neutral-200 dark:border-white/10 shadow-sm mb-6">
-    <div class="p-6 border-b border-neutral-200 dark:border-white/10">
-      <h3 class="text-lg font-bold dark:text-white">Profile Information</h3>
+  <!-- Tab 1: Business -->
+  <form x-show="tab === 'business'" action="{{ url_for('admin.settings') }}" method="POST" enctype="multipart/form-data" class="card p-6 space-y-5 max-w-4xl">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+    <input type="hidden" name="section" value="business" />
+    <input type="hidden" name="tab" value="business" />
+
+    <div class="flex items-center justify-between">
+      <h2 class="text-base font-semibold">Business details</h2>
+      <button type="submit" class="btn-primary">Save changes</button>
     </div>
-    <div class="p-6">
-      <div class="flex items-start gap-6">
-        <div class="shrink-0">
-          {% if user.image_path %}
-          {% if user.image_path.startswith('http') %}
-          <img src="{{ user.image_path }}" alt="{{ user.full_name }}" class="size-24 rounded-xl object-cover border-2 border-neutral-200 dark:border-white/10">
+
+    <div class="grid sm:grid-cols-2 gap-4">
+      <div>
+        <label class="block text-xs font-medium text-ink-500 mb-1.5">Business name</label>
+        <input type="text" name="business_name" value="{{ settings_doc.business_name or '' }}" class="input-ui" required />
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-ink-500 mb-1.5">Tagline</label>
+        <input type="text" name="tagline" value="{{ settings_doc.tagline or '' }}" class="input-ui" />
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-ink-500 mb-1.5">Address</label>
+        <input type="text" name="address" value="{{ settings_doc.address or '' }}" placeholder="Street, City, Country" class="input-ui" />
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-ink-500 mb-1.5">Phones</label>
+        <input type="text" name="phones" value="{{ settings_doc.phones or '' }}" placeholder="e.g. 050 000 0000" class="input-ui" />
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-ink-500 mb-1.5">Email</label>
+        <input type="email" name="email" value="{{ settings_doc.email or '' }}" class="input-ui" />
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-ink-500 mb-1.5">Business logo (optional)</label>
+        <input type="file" name="logo" accept="image/*" class="input-ui !py-1.5 text-xs" />
+      </div>
+    </div>
+  </form>
+
+  <!-- Tab 2: Payment accounts -->
+  <form x-show="tab === 'payment_accounts'" action="{{ url_for('admin.settings') }}" method="POST" class="card p-6 space-y-5 max-w-4xl">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+    <input type="hidden" name="section" value="payment_accounts" />
+    <input type="hidden" name="tab" value="payment_accounts" />
+
+    <div class="flex items-center justify-between">
+      <div>
+        <h2 class="text-base font-semibold">Payment accounts</h2>
+        <p class="text-xs text-ink-500 mt-0.5">Stored in Settings (not in code) and printed on invoices &amp; receipts.</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <button type="button" onclick="addPaymentRow()" class="btn-secondary">+ Add account</button>
+        <button type="submit" class="btn-primary">Save changes</button>
+      </div>
+    </div>
+
+    <div id="paymentAccountsRows" class="space-y-3">
+      {% for acct in settings_doc.payment_accounts %}
+      <div class="grid sm:grid-cols-4 gap-3 items-end p-3 rounded-[10px] border border-ink-300/60 dark:border-darkborder">
+        <div>
+          <label class="block text-xs text-ink-500 mb-1">Type</label>
+          <select name="account_kind[]" class="input-ui">
+            <option value="bank" {% if acct.kind == 'bank' %}selected{% endif %}>Bank</option>
+            <option value="momo" {% if acct.kind == 'momo' %}selected{% endif %}>MoMo</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs text-ink-500 mb-1">Bank / Network</label>
+          <input type="text" name="account_label[]" value="{{ acct.label }}" placeholder="UBA or MTN MoMo" class="input-ui" />
+        </div>
+        <div>
+          <label class="block text-xs text-ink-500 mb-1">Account / Number</label>
+          <input type="text" name="account_number[]" value="{{ acct.number }}" class="input-ui" />
+        </div>
+        <div class="flex gap-2">
+          <div class="flex-1">
+            <label class="block text-xs text-ink-500 mb-1">Account name</label>
+            <input type="text" name="account_name[]" value="{{ acct.account_name or '' }}" class="input-ui" />
+          </div>
+          <button type="button" onclick="this.closest('.grid').remove()" class="btn-ghost !px-2 text-[#B42318]" title="Remove">
+            <span class="material-symbols-outlined text-[18px]">delete</span>
+          </button>
+        </div>
+      </div>
+      {% else %}
+      <div class="grid sm:grid-cols-4 gap-3 items-end p-3 rounded-[10px] border border-ink-300/60 dark:border-darkborder">
+        <div>
+          <label class="block text-xs text-ink-500 mb-1">Type</label>
+          <select name="account_kind[]" class="input-ui">
+            <option value="bank">Bank</option>
+            <option value="momo">MoMo</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs text-ink-500 mb-1">Bank / Network</label>
+          <input type="text" name="account_label[]" placeholder="UBA or MTN MoMo" class="input-ui" />
+        </div>
+        <div>
+          <label class="block text-xs text-ink-500 mb-1">Account / Number</label>
+          <input type="text" name="account_number[]" placeholder="Account or phone number" class="input-ui" />
+        </div>
+        <div>
+          <label class="block text-xs text-ink-500 mb-1">Account name</label>
+          <input type="text" name="account_name[]" placeholder="Account holder name" class="input-ui" />
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </form>
+
+  <!-- Tab 3: Invoicing -->
+  <form x-show="tab === 'invoicing'" action="{{ url_for('admin.settings') }}" method="POST" class="card p-6 space-y-5 max-w-4xl">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+    <input type="hidden" name="section" value="invoicing" />
+    <input type="hidden" name="tab" value="invoicing" />
+
+    <div class="flex items-center justify-between">
+      <h2 class="text-base font-semibold">Invoicing defaults</h2>
+      <button type="submit" class="btn-primary">Save changes</button>
+    </div>
+
+    <div class="grid sm:grid-cols-3 gap-4">
+      <div>
+        <label class="block text-xs font-medium text-ink-500 mb-1.5">Number prefix</label>
+        <input type="text" name="invoice_prefix" value="{{ settings_doc.invoice_prefix or 'OPL' }}" class="input-ui" />
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-ink-500 mb-1.5">Next number (read-only)</label>
+        <input type="text" value="{{ system_info.next_invoice_number }}" readonly class="input-ui bg-ink-100/60 dark:bg-white/5" />
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-ink-500 mb-1.5">Currency symbol</label>
+        <input type="text" name="currency_symbol" value="{{ settings_doc.currency_symbol or 'GH₵' }}" class="input-ui" />
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-ink-500 mb-1.5">Default payment plan</label>
+        <select name="default_payment_plan" class="input-ui">
+          <option value="70/30" {% if settings_doc.default_payment_plan == '70/30' %}selected{% endif %}>70% / 30%</option>
+          <option value="full" {% if settings_doc.default_payment_plan == 'full' %}selected{% endif %}>Full upfront (100%)</option>
+          <option value="custom:50" {% if settings_doc.default_payment_plan == 'custom:50' %}selected{% endif %}>50% / 50%</option>
+        </select>
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-ink-500 mb-1.5">Due in (days)</label>
+        <input type="number" name="default_due_in_days" min="0" value="{{ settings_doc.default_due_in_days or 14 }}" class="input-ui" />
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-ink-500 mb-1.5">Default tax %</label>
+        <input type="number" step="0.01" min="0" name="default_tax_pct" value="{{ ((settings_doc.default_tax_rate_bp or 0) / 100)|round(2) }}" class="input-ui" />
+      </div>
+    </div>
+
+    <div>
+      <label class="block text-xs font-medium text-ink-500 mb-1.5">Late fee note</label>
+      <input type="text" name="late_fee_text" value="{{ settings_doc.late_fee_text or '' }}" class="input-ui" />
+    </div>
+
+    <div>
+      <label class="block text-xs font-medium text-ink-500 mb-1.5">Invoice terms (one per line)</label>
+      <textarea name="terms_text" rows="5" class="input-ui">{{ (settings_doc.terms or [])|join('\n') }}</textarea>
+    </div>
+  </form>
+
+  <!-- Tab 4: Customers -->
+  <form x-show="tab === 'customers'" action="{{ url_for('admin.settings') }}" method="POST" class="card p-6 space-y-5 max-w-4xl">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+    <input type="hidden" name="section" value="customers" />
+    <input type="hidden" name="tab" value="customers" />
+
+    <div class="flex items-center justify-between">
+      <h2 class="text-base font-semibold">CRM preferences</h2>
+      <button type="submit" class="btn-primary">Save changes</button>
+    </div>
+
+    <label class="flex items-start gap-3 cursor-pointer">
+      <input type="checkbox" name="customers_shared" value="1" {% if settings_doc.customers_shared %}checked{% endif %} class="mt-1 rounded border-ink-300 text-opal-600 focus:ring-opal-600" />
+      <div>
+        <div class="text-sm font-medium">Share customers across all staff</div>
+        <div class="text-xs text-ink-500">Any worker or admin can search and invoice any customer in the business.</div>
+      </div>
+    </label>
+
+    <label class="flex items-start gap-3 cursor-pointer">
+      <input type="checkbox" name="require_customer_contact" value="1" {% if settings_doc.require_customer_contact %}checked{% endif %} class="mt-1 rounded border-ink-300 text-opal-600 focus:ring-opal-600" />
+      <div>
+        <div class="text-sm font-medium">Require phone or email when adding a customer</div>
+        <div class="text-xs text-ink-500">Helps prevent duplicate customer records.</div>
+      </div>
+    </label>
+  </form>
+
+  <!-- Tab 5: System -->
+  <div x-show="tab === 'system'" class="space-y-4 max-w-4xl">
+    <div class="card p-6 grid sm:grid-cols-2 gap-4">
+      <div>
+        <p class="text-xs text-ink-500">Database</p>
+        <div class="mt-1.5">
+          {% if system_info.db_connected %}
+          <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-[#DDF5E6] text-[#0E7A3E]">Connected</span>
           {% else %}
-          <img src="{{ url_for('static', filename=user.image_path) }}" alt="{{ user.full_name }}" class="size-24 rounded-xl object-cover border-2 border-neutral-200 dark:border-white/10">
+          <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-[#FDE7E5] text-[#B42318]">Disconnected</span>
           {% endif %}
+        </div>
+      </div>
+      <div>
+        <p class="text-xs text-ink-500">Photo storage</p>
+        <div class="mt-1.5">
+          {% if system_info.cloudinary_configured %}
+          <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-[#DDF5E6] text-[#0E7A3E]">Cloudinary active</span>
           {% else %}
-          <div class="size-24 rounded-xl bg-neutral-100 dark:bg-white/10 flex items-center justify-center text-black dark:text-white font-bold text-2xl border-2 border-neutral-200 dark:border-white/10">
-            {{ user.full_name[:2].upper() }}
-          </div>
+          <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-[#FFF1D6] text-[#B26A00]">Local only (ephemeral on Render)</span>
           {% endif %}
         </div>
-        <div class="flex-1 grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div>
-            <label class="block text-sm font-bold text-neutral-500 dark:text-neutral-400 mb-1">Full Name</label>
-            <p class="text-lg font-bold dark:text-white">{{ user.full_name }}</p>
-          </div>
-          <div>
-            <label class="block text-sm font-bold text-neutral-500 dark:text-neutral-400 mb-1">Worker ID</label>
-            <p class="font-mono bg-neutral-100 dark:bg-white/10 dark:text-white px-3 py-1 rounded inline-block select-all">{{ user.worker_id }}</p>
-          </div>
-          <div>
-            <label class="block text-sm font-bold text-neutral-500 dark:text-neutral-400 mb-1">Position</label>
-            <p>{{ user.position or 'Not specified' }}</p>
-          </div>
-          <div>
-            <label class="block text-sm font-bold text-neutral-500 dark:text-neutral-400 mb-1">Role</label>
-            <span class="inline-flex items-center gap-1 px-3 py-1 {{ 'bg-[#6366f1] text-white' if user.role == 'admin' else 'bg-neutral-200 text-neutral-700 dark:bg-neutral-700 dark:text-neutral-300' }} text-sm font-bold rounded-full">
-              {{ 'Super Admin' if user.role == 'admin' else 'Worker' }}
-            </span>
-          </div>
-          <div>
-            <label class="block text-sm font-bold text-neutral-500 dark:text-neutral-400 mb-1">Location</label>
-            <p>{{ user.location or 'Not specified' }}</p>
-          </div>
-          <div>
-            <label class="block text-sm font-bold text-neutral-500 dark:text-neutral-400 mb-1">Nationality</label>
-            <p>{{ user.nationality or 'Not specified' }}</p>
-          </div>
+      </div>
+      <div>
+        <p class="text-xs text-ink-500">Email delivery</p>
+        <div class="mt-1.5">
+          {% if system_info.email_provider == 'sendgrid' %}
+          <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-[#DDF5E6] text-[#0E7A3E]">SendGrid active</span>
+          {% elif system_info.email_provider == 'smtp' %}
+          <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-[#DDF5E6] text-[#0E7A3E]">SMTP active</span>
+          {% else %}
+          <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-[#FFF1D6] text-[#B26A00]">Dry-run (set SENDGRID_API_KEY or MAIL_SERVER)</span>
+          {% endif %}
         </div>
       </div>
+      <div>
+        <p class="text-xs text-ink-500">Health check</p>
+        <a href="{{ url_for('healthz') }}" target="_blank" class="text-xs font-medium text-opal-600 hover:underline mt-1 inline-block">/healthz</a>
+      </div>
+      <div>
+        <p class="text-xs text-ink-500">Collections</p>
+        <p class="text-sm font-medium mt-1">{{ system_info.total_invoices }} invoices · {{ system_info.total_receipts }} receipts · {{ system_info.total_users }} users</p>
+      </div>
     </div>
-  </div>
 
-  <!-- Quick Actions -->
-  <div class="bg-white dark:bg-[#181a20] rounded-xl border border-neutral-200 dark:border-white/10 shadow-sm mb-6">
-    <div class="p-6 border-b border-neutral-200 dark:border-white/10">
-      <h3 class="text-lg font-bold dark:text-white">Quick Actions</h3>
-    </div>
-    <div class="p-6">
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <a href="{{ url_for('exports.invoices_csv') }}" class="flex items-center gap-4 p-4 rounded-xl border border-neutral-200 dark:border-white/10 hover:border-black dark:hover:border-[#6366f1] hover:bg-neutral-50 dark:hover:bg-white/5 transition-all">
-          <div class="size-12 rounded-full bg-neutral-100 dark:bg-white/10 flex items-center justify-center">
-            <span class="material-symbols-outlined text-neutral-600 dark:text-neutral-400">download</span>
-          </div>
-          <div>
-            <p class="font-bold dark:text-white">Export Invoices</p>
-            <p class="text-sm text-neutral-500 dark:text-neutral-400">Download all invoices as CSV</p>
-          </div>
-        </a>
-        <a href="{{ url_for('exports.receipts_csv') }}" class="flex items-center gap-4 p-4 rounded-xl border border-neutral-200 dark:border-white/10 hover:border-black dark:hover:border-[#6366f1] hover:bg-neutral-50 dark:hover:bg-white/5 transition-all">
-          <div class="size-12 rounded-full bg-neutral-100 dark:bg-white/10 flex items-center justify-center">
-            <span class="material-symbols-outlined text-neutral-600 dark:text-neutral-400">receipt_long</span>
-          </div>
-          <div>
-            <p class="font-bold dark:text-white">Export Receipts</p>
-            <p class="text-sm text-neutral-500 dark:text-neutral-400">Download all receipts as CSV</p>
-          </div>
-        </a>
-        <a href="{{ url_for('exports.clients_csv') }}" class="flex items-center gap-4 p-4 rounded-xl border border-neutral-200 dark:border-white/10 hover:border-black dark:hover:border-[#6366f1] hover:bg-neutral-50 dark:hover:bg-white/5 transition-all">
-          <div class="size-12 rounded-full bg-neutral-100 dark:bg-white/10 flex items-center justify-center">
-            <span class="material-symbols-outlined text-neutral-600 dark:text-neutral-400">group</span>
-          </div>
-          <div>
-            <p class="font-bold dark:text-white">Export Clients</p>
-            <p class="text-sm text-neutral-500 dark:text-neutral-400">Download client list as CSV</p>
-          </div>
-        </a>
-        <a href="{{ url_for('exports.all_csv') }}" class="flex items-center gap-4 p-4 rounded-xl border border-neutral-200 dark:border-white/10 hover:border-black dark:hover:border-[#6366f1] hover:bg-neutral-50 dark:hover:bg-white/5 transition-all">
-          <div class="size-12 rounded-full bg-neutral-100 dark:bg-white/10 flex items-center justify-center">
-            <span class="material-symbols-outlined text-neutral-600 dark:text-neutral-400">table_chart</span>
-          </div>
-          <div>
-            <p class="font-bold dark:text-white">Full Report</p>
-            <p class="text-sm text-neutral-500 dark:text-neutral-400">Download complete data export</p>
-          </div>
-        </a>
+    <div class="card p-6">
+      <h3 class="text-sm font-semibold mb-3">Data exports</h3>
+      <div class="flex flex-wrap gap-2">
+        <a href="{{ url_for('exports.invoices_csv') }}" class="btn-secondary">Export Invoices CSV</a>
+        <a href="{{ url_for('exports.receipts_csv') }}" class="btn-secondary">Export Receipts CSV</a>
+        <a href="{{ url_for('exports.clients_csv') }}" class="btn-secondary">Export Clients CSV</a>
+        <a href="{{ url_for('exports.all_csv') }}" class="btn-secondary">Full Report CSV</a>
       </div>
     </div>
-  </div>
-
-  <!-- System Info -->
-  <div class="bg-white dark:bg-[#181a20] rounded-xl border border-neutral-200 dark:border-white/10 shadow-sm">
-    <div class="p-6 border-b border-neutral-200 dark:border-white/10">
-      <h3 class="text-lg font-bold dark:text-white">System Information</h3>
-    </div>
-    <div class="p-6">
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <div class="text-center p-4 bg-neutral-50 dark:bg-white/5 rounded-xl">
-          <p class="text-3xl font-extrabold text-black dark:text-white">{{ system_info.total_invoices }}</p>
-          <p class="text-sm text-neutral-500 dark:text-neutral-400 mt-1">Total Invoices</p>
-        </div>
-        <div class="text-center p-4 bg-neutral-50 dark:bg-white/5 rounded-xl">
-          <p class="text-3xl font-extrabold text-black dark:text-white">{{ system_info.total_receipts }}</p>
-          <p class="text-sm text-neutral-500 dark:text-neutral-400 mt-1">Total Receipts</p>
-        </div>
-        <div class="text-center p-4 bg-neutral-50 dark:bg-white/5 rounded-xl">
-          <p class="text-3xl font-extrabold text-black dark:text-white">{{ system_info.total_users }}</p>
-          <p class="text-sm text-neutral-500 dark:text-neutral-400 mt-1">Total Users</p>
-        </div>
-      </div>
-      <div class="mt-6 pt-6 border-t border-neutral-200 dark:border-white/10">
-        <p class="text-sm text-neutral-500 dark:text-neutral-400">
-          <strong>OpalPixel Finance Portal</strong> v1.0.0<br>
-          © 2026 OpalPixel. All rights reserved.
-        </p>
-      </div>
-    </div>
-  </div>
-
-  <!-- Logout -->
-  <div class="mt-6 text-center">
-    <a href="{{ url_for('auth.logout') }}" class="inline-flex items-center gap-2 px-6 py-3 bg-neutral-100 dark:bg-white/5 text-black dark:text-white rounded-xl font-bold hover:bg-neutral-200 dark:hover:bg-white/10 transition-colors">
-      <span class="material-symbols-outlined">logout</span>
-      Sign Out
-    </a>
   </div>
 </div>
+
+<script>
+  function addPaymentRow() {
+    const container = document.getElementById('paymentAccountsRows');
+    const row = document.createElement('div');
+    row.className = 'grid sm:grid-cols-4 gap-3 items-end p-3 rounded-[10px] border border-ink-300/60 dark:border-darkborder';
+    row.innerHTML = `
+      <div>
+        <label class="block text-xs text-ink-500 mb-1">Type</label>
+        <select name="account_kind[]" class="input-ui">
+          <option value="bank">Bank</option>
+          <option value="momo">MoMo</option>
+        </select>
+      </div>
+      <div>
+        <label class="block text-xs text-ink-500 mb-1">Bank / Network</label>
+        <input type="text" name="account_label[]" placeholder="UBA or MTN MoMo" class="input-ui" />
+      </div>
+      <div>
+        <label class="block text-xs text-ink-500 mb-1">Account / Number</label>
+        <input type="text" name="account_number[]" class="input-ui" />
+      </div>
+      <div class="flex gap-2">
+        <div class="flex-1">
+          <label class="block text-xs text-ink-500 mb-1">Account name</label>
+          <input type="text" name="account_name[]" class="input-ui" />
+        </div>
+        <button type="button" onclick="this.closest('.grid').remove()" class="btn-ghost !px-2 text-[#B42318]" title="Remove">
+          <span class="material-symbols-outlined text-[18px]">delete</span>
+        </button>
+      </div>
+    `;
+    container.appendChild(row);
+  }
+</script>
 {% endblock %}

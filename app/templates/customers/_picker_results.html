@@ -1,0 +1,40 @@
+<div class="divide-y divide-ink-100 dark:divide-darkborder">
+  {% for c in customers %}
+  <button type="button"
+          data-picker-item
+          data-customer-id="{{ c.id }}"
+          data-customer-number="{{ c.customer_number or '' }}"
+          data-display-name="{{ c.display_name }}"
+          data-company-name="{{ c.company_name or '' }}"
+          data-email="{{ c.email or '' }}"
+          data-phone="{{ c.phone or '' }}"
+          data-address="{{ c.full_address }}"
+          data-tin="{{ c.tin or '' }}"
+          data-default-tax-bp="{{ c.default_tax_rate_bp if c.default_tax_rate_bp is not none else '' }}"
+          data-default-plan="{{ c.default_payment_plan or '' }}"
+          data-default-due-days="{{ c.default_due_in_days if c.default_due_in_days is not none else '' }}"
+          onclick="window.opalPicker && window.opalPicker.selectFromElement(this)"
+          class="w-full text-left px-3.5 py-2.5 hover:bg-opal-100/60 dark:hover:bg-white/5 focus:bg-opal-100/80 dark:focus:bg-white/10 focus:outline-none flex items-center justify-between gap-3 transition-colors">
+    <div class="min-w-0">
+      <div class="text-sm font-medium text-ink-900 dark:text-white truncate">{{ c.display_name }}</div>
+      <div class="text-xs text-ink-500 dark:text-[#9A9EA8] truncate">
+        {% if c.phone %}{{ c.phone }}{% endif %}
+        {% if c.phone and c.email %} · {% endif %}
+        {% if c.email %}{{ c.email }}{% endif %}
+        {% if not c.phone and not c.email %}{{ c.company_name or 'No contact details' }}{% endif %}
+      </div>
+    </div>
+    <span class="text-[11px] font-mono text-ink-500 dark:text-[#9A9EA8] shrink-0">{{ c.customer_number }}</span>
+  </button>
+  {% endfor %}
+
+  <button type="button"
+          data-picker-item
+          data-picker-create="1"
+          data-prefill="{{ q }}"
+          onclick="window.opalPicker && window.opalPicker.openCreateDrawer(this.dataset.prefill)"
+          class="w-full text-left px-3.5 py-2.5 text-sm font-semibold text-opal-600 dark:text-opal-500 hover:bg-opal-100/60 dark:hover:bg-white/5 focus:bg-opal-100/80 focus:outline-none flex items-center gap-2 transition-colors">
+    <span class="material-symbols-outlined text-[18px]">person_add</span>
+    <span>Create {% if q %}"{{ q }}" as new customer{% else %}new customer{% endif %}</span>
+  </button>
+</div>

@@ -1,0 +1,225 @@
+{% extends "base.html" %}
+{% from "components/ui.html" import status_pill, page_header, empty_state %}
+
+{% block title %}Services &amp; Recurring — {{ company.name }}{% endblock %}
+
+{% block content %}
+{% set is_admin = current_user.role == 'admin' %}
+
+<div x-data="{ itemModal: false, recurModal: false }">
+  {% call page_header("Services catalog & recurring", "Reusable line items for the invoice builder and automated recurring schedules") %}
+    {% if is_admin %}
+    <button type="button" @click="recurModal = true" class="btn-secondary">
+      <span class="material-symbols-outlined text-[18px]">event_repeat</span>
+      <span>New recurring</span>
+    </button>
+    <button type="button" @click="itemModal = true" class="btn-primary">
+      <span class="material-symbols-outlined text-[18px]">add</span>
+      <span>New service</span>
+    </button>
+    {% endif %}
+  {% endcall %}
+
+  <div class="grid lg:grid-cols-12 gap-6 items-start">
+    <!-- Service Items -->
+    <section class="lg:col-span-7 card overflow-hidden">
+      <div class="px-5 py-4 border-b border-ink-300/60 dark:border-darkborder flex items-center justify-between">
+        <h2 class="text-base font-semibold text-ink-900 dark:text-white">Services catalog</h2>
+        <span class="text-xs text-ink-500">{{ items|length }} item{{ '' if items|length == 1 else 's' }}</span>
+      </div>
+      {% if items %}
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-sm">
+          <thead class="bg-paper dark:bg-white/5 text-[11px] font-semibold uppercase tracking-wider text-ink-500">
+            <tr>
+              <th class="px-4 py-3">Service</th>
+              <th class="px-4 py-3">Unit</th>
+              <th class="px-4 py-3 text-right">Default price</th>
+              <th class="px-4 py-3">Status</th>
+              {% if is_admin %}<th class="px-4 py-3 text-right">Action</th>{% endif %}
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-ink-300/50 dark:divide-darkborder">
+            {% for it in items %}
+            <tr class="hover:bg-ink-100/40 dark:hover:bg-white/5">
+              <td class="px-4 py-3">
+                <div class="font-medium text-ink-900 dark:text-white">{{ it.name }}</div>
+                {% if it.description %}<div class="text-xs text-ink-500">{{ it.description }}</div>{% endif %}
+              </td>
+              <td class="px-4 py-3 text-xs text-ink-500">{{ it.unit or 'item' }}</td>
+              <td class="px-4 py-3 text-right text-xs font-semibold tabular-nums">{{ it.default_unit_price_minor|money }}</td>
+              <td class="px-4 py-3">{{ status_pill('active' if it.active else 'archived') }}</td>
+              {% if is_admin %}
+              <td class="px-4 py-3 text-right">
+                <form method="POST" action="{{ url_for('catalog.toggle_item', item_id=it.id) }}" class="inline">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                  <button type="submit" class="btn-ghost !min-h-[32px] !px-2 text-xs">
+                    {{ 'Archive' if it.active else 'Restore' }}
+                  </button>
+                </form>
+              </td>
+              {% endif %}
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="p-8 text-center text-xs text-ink-500">
+        No catalog services yet. Add common items like Logo Design or Brand Kit for 1-click invoicing.
+      </div>
+      {% endif %}
+    </section>
+
+    <!-- Recurring Schedules -->
+    <section class="lg:col-span-5 card overflow-hidden">
+      <div class="px-5 py-4 border-b border-ink-300/60 dark:border-darkborder flex items-center justify-between">
+        <h2 class="text-base font-semibold text-ink-900 dark:text-white">Recurring schedules</h2>
+        <span class="text-xs text-ink-500">{{ schedules|length }}</span>
+      </div>
+      {% if schedules %}
+      <div class="divide-y divide-ink-300/50 dark:divide-darkborder">
+        {% for sched in schedules %}
+        {% set cust = customers_map.get(sched.customer_id|string) %}
+        <div class="p-4 space-y-2">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <div class="text-sm font-semibold text-ink-900 dark:text-white">{{ sched.title }}</div>
+              <div class="text-xs text-ink-500">
+                {{ cust.display_name if cust else 'Customer' }} · {{ sched.frequency|capitalize }} ·
+                Next: {{ sched.next_run_date.strftime('%d %b %Y') if sched.next_run_date else '—' }}
+              </div>
+              <div class="text-[11px] text-ink-500">Mode: {{ 'Auto-send' if sched.auto_send else 'Create as draft' }}</div>
+            </div>
+            {{ status_pill('active' if sched.active else 'paused') }}
+          </div>
+          {% if is_admin %}
+          <div class="flex items-center gap-2 pt-1">
+            <form method="POST" action="{{ url_for('catalog.run_recurring_now', sched_id=sched.id) }}" class="inline">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+              <button type="submit" class="btn-secondary !min-h-[30px] !px-2.5 text-xs">Run now</button>
+            </form>
+            <form method="POST" action="{{ url_for('catalog.toggle_recurring', sched_id=sched.id) }}" class="inline">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+              <button type="submit" class="btn-ghost !min-h-[30px] !px-2.5 text-xs">
+                {{ 'Pause' if sched.active else 'Resume' }}
+              </button>
+            </form>
+          </div>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="p-8 text-center text-xs text-ink-500">
+        No recurring schedules yet.
+      </div>
+      {% endif %}
+    </section>
+  </div>
+
+  <!-- Add Service Modal -->
+  <div x-show="itemModal" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+    <div @click.outside="itemModal = false" class="card w-full max-w-md p-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-semibold text-ink-900 dark:text-white">New catalog service</h3>
+        <button type="button" @click="itemModal = false" class="text-ink-500"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <form method="POST" action="{{ url_for('catalog.create_item') }}" class="space-y-3">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+        <div>
+          <label class="block text-xs font-medium text-ink-500 mb-1">Service name *</label>
+          <input name="name" required class="input-ui" placeholder="e.g. Logo design" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-ink-500 mb-1">Line item description</label>
+          <input name="description" class="input-ui" placeholder="e.g. Custom brand logo package (3 concepts)" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-ink-500 mb-1">Default price ({{ company.currency_symbol }})</label>
+            <input name="unit_price" type="number" step="0.01" min="0" required class="input-ui tabular-nums" value="0.00" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-ink-500 mb-1">Unit</label>
+            <input name="unit" class="input-ui" value="project" />
+          </div>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" @click="itemModal = false" class="btn-secondary">Cancel</button>
+          <button type="submit" class="btn-primary">Save service</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Add Recurring Schedule Modal -->
+  <div x-show="recurModal" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+    <div @click.outside="recurModal = false" class="card w-full max-w-md p-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-semibold text-ink-900 dark:text-white">New recurring schedule</h3>
+        <button type="button" @click="recurModal = false" class="text-ink-500"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <form method="POST" action="{{ url_for('catalog.create_recurring') }}" class="space-y-3">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+        <div>
+          <label class="block text-xs font-medium text-ink-500 mb-1">Schedule title *</label>
+          <input name="title" required class="input-ui" placeholder="e.g. Monthly Social Retainer" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-ink-500 mb-1">Customer *</label>
+          <select name="customer_id" required class="input-ui">
+            <option value="">Select customer…</option>
+            {% for c in customers %}
+            <option value="{{ c.id }}">{{ c.display_name }} ({{ c.customer_number }})</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-ink-500 mb-1">Frequency</label>
+            <select name="frequency" class="input-ui">
+              <option value="monthly">Monthly</option>
+              <option value="yearly">Yearly</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-ink-500 mb-1">Next run date</label>
+            <input name="next_run_date" type="date" value="{{ today_str }}" required class="input-ui" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-ink-500 mb-1">Line item description *</label>
+          <input name="item_description" required class="input-ui" placeholder="Monthly brand retainer" />
+        </div>
+        <div class="grid grid-cols-3 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-ink-500 mb-1">Qty</label>
+            <input name="item_quantity" type="number" step="0.01" min="0.01" value="1" class="input-ui tabular-nums" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-ink-500 mb-1">Unit price ({{ company.currency_symbol }})</label>
+            <input name="item_price" type="number" step="0.01" min="0" required class="input-ui tabular-nums" value="0.00" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-ink-500 mb-1">Payment plan</label>
+            <select name="payment_plan" class="input-ui">
+              <option value="70/30">70% / 30%</option>
+              <option value="full">Full (100%)</option>
+              <option value="custom:50">50% / 50%</option>
+            </select>
+          </div>
+        </div>
+        <label class="flex items-center gap-2 text-xs text-ink-700 dark:text-[#ECEDEF]">
+          <input type="checkbox" name="auto_send" value="1" class="rounded" />
+          <span>Automatically mark generated invoices as sent (otherwise draft)</span>
+        </label>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" @click="recurModal = false" class="btn-secondary">Cancel</button>
+          <button type="submit" class="btn-primary">Create schedule</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

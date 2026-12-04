@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en" class="light">
+<head>
+    <meta charset="utf-8"/>
+    <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+    <title>Activate your account — OpalPixel</title>
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='uploads/Logo opalpixel_1.png') }}"/>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}"/>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet"/>
+    <style>body { font-family: 'Inter', sans-serif; }</style>
+</head>
+<body class="bg-paper dark:bg-[#0E0F12] text-ink-900 dark:text-[#ECEDEF] min-h-screen grid lg:grid-cols-2">
+    <!-- Left monochrome brand panel -->
+    <div class="hidden lg:flex flex-col justify-between bg-ink-900 text-white p-12">
+        <div>
+            <a href="{{ url_for('index') }}" class="inline-flex items-center gap-3">
+                <img src="{{ url_for('static', filename='uploads/Logo opalpixel_1.png') }}" alt="OpalPixel" class="size-9 object-contain invert"/>
+                <div>
+                    <div class="text-lg font-bold tracking-tight">OpalPixel</div>
+                    <div class="text-xs text-white/60">{{ company.tagline or 'Creative Branding' }}</div>
+                </div>
+            </a>
+        </div>
+        <div class="max-w-md">
+            <h1 class="text-4xl font-semibold tracking-tight leading-tight">
+                Welcome to the team.<br/>Two quick steps.
+            </h1>
+        </div>
+    </div>
+
+    <!-- Right activation step 1 -->
+    <div class="flex items-center justify-center p-6 sm:p-12">
+        <div class="w-full max-w-[380px]">
+            <h2 class="text-2xl font-semibold tracking-tight text-ink-900 dark:text-white">Activate your account</h2>
+            <p class="text-sm text-ink-500 dark:text-[#9A9EA8] mt-1">
+                Step 1 of 2. Your admin gave you a Worker ID and a one-time activation code.
+            </p>
+
+            {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+            <div class="mt-4 space-y-2">
+                {% for category, message in messages %}
+                <div class="px-3.5 py-2.5 rounded-[10px] text-xs font-medium border {% if category == 'error' %}bg-[#FDE7E5] text-[#B42318] border-[#B42318]/20{% else %}bg-opal-100 text-opal-600 border-opal-600/20{% endif %}">
+                    {{ message }}
+                </div>
+                {% endfor %}
+            </div>
+            {% endif %}
+            {% endwith %}
+
+            <form class="mt-6 space-y-4" action="{{ url_for('auth.activate') }}" method="POST">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+
+                <div>
+                    <label for="actWorkerId" class="block text-xs font-medium text-ink-700 dark:text-[#ECEDEF] mb-1.5">Worker ID</label>
+                    <input id="actWorkerId" name="worker_id" type="text" required placeholder="OPL-"
+                        class="w-full h-11 px-3.5 rounded-[10px] border border-ink-300 dark:border-[#262932] bg-white dark:bg-[#16181D] text-sm focus:outline-none focus:ring-2 focus:ring-opal-600"/>
+                </div>
+
+                <div>
+                    <label for="actCode" class="block text-xs font-medium text-ink-700 dark:text-[#ECEDEF] mb-1.5">Activation code</label>
+                    <input id="actCode" name="code" type="text" inputmode="numeric" maxlength="6" required placeholder="6 digits"
+                        class="w-full h-11 px-3.5 rounded-[10px] border border-ink-300 dark:border-[#262932] bg-white dark:bg-[#16181D] text-sm tracking-widest focus:outline-none focus:ring-2 focus:ring-opal-600"/>
+                </div>
+
+                <button type="submit"
+                    class="w-full h-11 rounded-[10px] bg-ink-900 hover:bg-ink-700 dark:bg-white dark:text-ink-900 text-white text-sm font-semibold transition-colors">
+                    Continue
+                </button>
+            </form>
+
+            <div class="mt-5">
+                <a href="{{ url_for('auth.login') }}" class="text-xs font-medium text-opal-600 dark:text-opal-500 hover:underline">
+                    Back to sign in
+                </a>
+                <p class="text-xs text-ink-500 dark:text-[#9A9EA8] mt-3">
+                    The code works once and expires after 48 hours. Ask your admin for a new one if it fails.
+                </p>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

@@ -26,13 +26,12 @@ def test_api_login_wrong_password(client, worker_user):
     res = client.post(
         "/api/v1/auth/login",
         json={
-            "full_name": worker_user.full_name,
             "worker_id": worker_user.worker_id,
             "password": "WrongPassword",
         },
     )
     assert res.status_code == 401
-    assert "Invalid password" in res.get_json()["error"]
+    assert "Worker ID or password is incorrect" in res.get_json()["error"]
 
 
 def test_api_auth_me(client, worker_user):
@@ -93,5 +92,6 @@ def test_api_create_and_pay_invoice(client, worker_user):
         headers=headers,
     )
     assert pay_res.status_code == 200
-    assert pay_res.get_json()["invoice"]["status"] == "Paid"
+    assert pay_res.get_json()["invoice"]["status"] == "paid"
+    assert pay_res.get_json()["invoice"]["amount_minor"] == 100000
     assert "receipt" in pay_res.get_json()

@@ -1,240 +1,464 @@
-{% extends "base_admin.html" if current_user.role == "admin" else "base_worker.html" %}
+{% extends "base.html" %}
+{% from "components/ui.html" import status_pill %}
+
+{% block title %}{{ invoice.invoice_number }} — {{ company.name }}{% endblock %}
 
 {% block content %}
 <style>
-  .a5-sheet { width: 148mm; min-height: 210mm; margin: 0 auto; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.1), 0 8px 10px -6px rgba(0,0,0,0.1); background: white; }
-  @page { size: A5; margin: 0; }
+  .invoice-sheet {
+    max-width: 175mm;
+    background: white;
+    color: #0B0B0C;
+  }
+  @page { size: A4; margin: 12mm; }
   @media print {
     html, body { margin: 0 !important; padding: 0 !important; background: white !important; }
-    body * { visibility: hidden; }
-    .a5-sheet, .a5-sheet * { visibility: visible; }
-    .a5-sheet { position: absolute; left: 0; top: 0; width: 148mm; min-height: 210mm; box-shadow: none; margin: 0; padding: 8mm; }
-    .no-print, nav, header, footer, aside { display: none !important; }
+    .no-print, nav, header, aside { display: none !important; }
+    .invoice-sheet { max-width: 100%; border: none !important; box-shadow: none !important; }
   }
 </style>
-<div class="space-y-4">
-  <div class="flex items-center justify-between no-print">
+
+{% set bt = invoice.bill_to %}
+<div x-data="{ payOpen: false, voidOpen: false, menuOpen: false }" class="space-y-6">
+  <!-- Header bar -->
+  <div class="no-print flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
     <div>
-      <p class="text-sm text-neutral-500 dark:text-neutral-400 font-medium">Invoice</p>
-        <h2 class="text-2xl font-bold dark:text-white">{{ invoice.invoice_number or ('#INV-' ~ invoice.id) }}</h2>
-      <p class="text-sm text-neutral-500 dark:text-neutral-400 mt-1">Created {{ invoice.date_created.strftime('%b %d, %Y') }}{% if invoice.due_date %} • Due {{ invoice.due_date.strftime('%b %d, %Y') }}{% endif %}</p>
+      <div class="text-xs text-ink-500 mb-1 flex items-center gap-1.5">
+        <a href="{{ url_for('admin.invoices_list') if current_user.role == 'admin' else url_for('worker.my_invoices') }}" class="hover:text-ink-900 dark:hover:text-white inline-flex items-center gap-1">
+          <span class="material-symbols-outlined text-[15px]">arrow_back</span>
+          Invoices
+        </a>
+        <span>/</span>
+        <span class="font-mono">{{ invoice.invoice_number }}</span>
+      </div>
+      <div class="flex flex-wrap items-center gap-2.5">
+        <h1 class="text-2xl font-semibold tracking-tight text-ink-900 dark:text-white">{{ invoice.invoice_number }}</h1>
+        {{ status_pill(invoice.status, invoice.is_overdue) }}
+      </div>
+      <p class="text-xs text-ink-500 mt-1">
+        Issued {{ (invoice.issue_date or invoice.date_created).strftime('%d %b %Y') if (invoice.issue_date or invoice.date_created) else '—' }}
+        {% if invoice.due_date %} · Due {{ invoice.due_date.strftime('%d %b %Y') }}{% endif %}
+        {% if invoice.status == 'void' and invoice.void_reason %} · Void reason: {{ invoice.void_reason }}{% endif %}
+      </p>
     </div>
-    <div class="flex items-center gap-2">
-      {% if invoice.status == 'Pending' %}
-        <a href="{{ url_for('invoices.edit', invoice_id=invoice.id) }}" class="border border-accent text-accent hover:bg-accent/5 dark:border-accent/50 dark:text-accent-light px-4 py-2 rounded-lg font-bold transition-colors">Edit</a>
-        <form action="{{ url_for('invoices.pay', invoice_id=invoice.id) }}" method="POST">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-          <button class="bg-accent text-white neon-glow hover:bg-accent-dark px-4 py-2 rounded-lg font-bold">Mark Paid</button>
-        </form>
-      {% else %}
-        <a href="{{ url_for('invoices.view_receipt', invoice_id=invoice.id) }}" class="bg-neutral-100 dark:bg-white/10 text-black dark:text-white px-4 py-2 rounded-lg font-bold">View Receipt</a>
+
+    <div class="flex flex-wrap items-center gap-2">
+      {% if can_pay %}
+      <button type="button" @click="payOpen = true" class="btn-primary">
+        <span class="material-symbols-outlined text-[18px]">payments</span>
+        <span>Record payment</span>
+      </button>
       {% endif %}
-      {% if current_user.role == 'admin' or (invoice.status != 'Paid' and invoice.user_id == current_user.id) %}
-      <form action="{{ url_for('invoices.delete', invoice_id=invoice.id) }}" method="POST" onsubmit="return confirm('Are you sure you want to delete this invoice? This cannot be undone.');" class="inline">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-        <button class="border border-red-500 text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 px-3 py-2 rounded-lg font-bold transition-colors" title="Delete Invoice">Delete</button>
+
+      {% if (invoice.status or '')|lower == 'draft' %}
+      <form method="POST" action="{{ url_for('invoices.send_invoice', invoice_id=invoice.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+        <button type="submit" class="btn-secondary">
+          <span class="material-symbols-outlined text-[18px]">send</span>
+          <span>Send</span>
+        </button>
       </form>
       {% endif %}
-      <button id="downloadInvoice" class="border border-neutral-200 dark:border-white/10 text-neutral-500 dark:text-neutral-400 dark:hover:bg-white/5 px-3 py-2 rounded-lg font-bold">Download</button>
-      <button onclick="window.print()" class="border border-neutral-200 dark:border-white/10 text-neutral-500 dark:text-neutral-400 dark:hover:bg-white/5 px-3 py-2 rounded-lg font-bold">Print</button>
-    </div>
-  </div>
 
-  <div class="a5-sheet p-8">
-    <div class="flex justify-between items-start mb-8">
-      <div class="space-y-3">
-        <img src="{{ url_for('static', filename='uploads/Logo opalpixel_1.png') }}" alt="OpalPixel logo" class="h-16 w-auto object-contain">
-        <div class="text-xs text-slate-900 leading-relaxed">
-          <p class="font-semibold uppercase tracking-tight text-[10px] text-slate-800 mb-1">Payment Details</p>
-          <p class="text-[10px]">Bank: {{ company.bank_name }} ACC. {{ company.account_number }}<br/>Account Name: {{ company.account_name }}<br/>Mobile Money: {{ company.momo_number }} ({{ company.momo_name }})</p>
-        </div>
-      </div>
-      <div class="text-right">
-        <h1 class="text-3xl font-black text-slate-900 mb-1">INVOICE</h1>
-        <p class="text-xs font-bold text-slate-800">{{ invoice.invoice_number or ('OPL-' ~ '%04d'|format(invoice.id) ~ '-' ~ invoice.date_created.strftime('%y')) }}</p>
-        <div class="mt-4 space-y-1 text-[10px] text-slate-900">
-          <p><span class="font-semibold text-slate-900">Issue:</span> {{ invoice.date_created.strftime('%b %d, %Y') }}</p>
-          <p><span class="font-semibold text-slate-900">Due:</span> Upon payment / Issue receipt</p>
-          <p><span class="font-semibold text-slate-900">Status:</span> {{ invoice.status }}</p>
-        </div>
-      </div>
-    </div>
+      <a href="{{ url_for('invoices.invoice_pdf', invoice_id=invoice.id) }}" class="btn-secondary">
+        <span class="material-symbols-outlined text-[18px]">picture_as_pdf</span>
+        <span>PDF</span>
+      </a>
 
-    <div class="grid grid-cols-2 gap-8 mb-8">
-      <div>
-        <p class="text-[10px] text-slate-800 font-bold uppercase tracking-tighter mb-2">Bill To</p>
-        <p class="text-sm font-extrabold text-black">{{ invoice.client_name }}</p>
-        {% if invoice.client_email %}<p class="text-[10px] text-slate-900">{{ invoice.client_email }}</p>{% endif %}
-        {% if invoice.client_phone %}<p class="text-[10px] text-slate-900">{{ invoice.client_phone }}</p>{% endif %}
-        {% if invoice.client_address %}<p class="text-[10px] text-slate-900">{{ invoice.client_address }}</p>{% endif %}
-      </div>
-      <div class="text-right">
-        <p class="text-[10px] text-slate-800 font-bold uppercase tracking-tighter mb-2">Amount Due</p>
-        <p class="text-2xl font-black text-black">GH₵{{ '%.2f'|format(invoice.amount) }}</p>
-        <div class="mt-4">
-          <p class="text-[10px] text-slate-800 font-bold uppercase tracking-tighter mb-1">Prepared By</p>
-          <p class="text-[11px] font-semibold text-slate-900">{{ invoice.creator.full_name if invoice.creator else 'System' }}</p>
-        </div>
-      </div>
-    </div>
+      <button type="button" onclick="window.print()" class="btn-secondary">
+        <span class="material-symbols-outlined text-[18px]">print</span>
+      </button>
 
-    <div class="mb-6">
-      <table class="w-full text-left text-xs">
-        <thead>
-          <tr class="border-b-2 border-slate-900/5">
-            <th class="py-3 font-bold text-slate-800">ITEM</th>
-            <th class="py-3 font-bold text-slate-800 text-center">QTY</th>
-            <th class="py-3 font-bold text-slate-800 text-right">UNIT PRICE</th>
-            <th class="py-3 font-bold text-slate-800 text-right">TOTAL</th>
-          </tr>
-        </thead>
-        <tbody class="divide-y divide-slate-900/5">
-          {% for item in invoice.items %}
-          <tr>
-            <td class="py-4 font-bold text-black">{{ item.description }}</td>
-            <td class="py-4 text-center text-slate-900">{{ item.quantity }}</td>
-            <td class="py-4 text-right text-slate-900">GH₵{{ '%.2f'|format(item.unit_price) }}</td>
-            <td class="py-4 text-right font-bold text-black">GH₵{{ '%.2f'|format(item.total) }}</td>
-          </tr>
-          {% endfor %}
-          {% if not invoice.items %}
-          <tr>
-            <td colspan="4" class="py-4 text-center text-slate-800">No line items.</td>
-          </tr>
+      <!-- Actions dropdown -->
+      <div class="relative">
+        <button type="button" @click="menuOpen = !menuOpen" class="btn-secondary !px-2.5" aria-label="More actions">
+          <span class="material-symbols-outlined text-[18px]">more_horiz</span>
+        </button>
+        <div x-show="menuOpen" @click.outside="menuOpen = false" x-cloak
+             class="absolute right-0 mt-1.5 w-48 bg-white dark:bg-darkcard border border-ink-300 dark:border-darkborder rounded-[10px] shadow-lg py-1 z-40 text-xs">
+          {% if can_edit %}
+          <a href="{{ url_for('invoices.edit', invoice_id=invoice.id) }}" class="flex items-center gap-2 px-3.5 py-2 hover:bg-ink-100 dark:hover:bg-white/5">
+            <span class="material-symbols-outlined text-[16px]">edit</span>
+            Edit invoice
+          </a>
+          {% else %}
+          <div class="px-3.5 py-2 text-ink-500">Edit locked (payments recorded)</div>
           {% endif %}
-        </tbody>
-      </table>
-    </div>
 
-    <div class="flex flex-col items-end gap-1 text-sm">
-      {% set subtotal = invoice.items|sum(attribute='total', start=0) %}
-      {% set tax_amount = invoice.tax_amount or (subtotal * (invoice.tax_rate or 0) / 100) %}
-      <div class="flex justify-between w-48">
-        <span class="text-slate-900">Subtotal</span>
-        <span class="font-bold text-black">GH₵{{ '%.2f'|format(subtotal) }}</span>
-      </div>
-      <div class="flex justify-between w-48">
-        <span class="text-slate-900">Tax ({{ '%.1f'|format(invoice.tax_rate or 0) }}%)</span>
-        <span class="font-bold text-black">GH₵{{ '%.2f'|format(tax_amount) }}</span>
-      </div>
-      <div class="flex justify-between w-48 border-t border-slate-200 pt-2 mt-1">
-        <span class="text-slate-800 font-bold">Total</span>
-        <span class="text-lg font-black text-black">GH₵{{ '%.2f'|format(invoice.amount) }}</span>
-      </div>
-    </div>
+          <form method="POST" action="{{ url_for('invoices.duplicate', invoice_id=invoice.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+            <button type="submit" class="w-full text-left flex items-center gap-2 px-3.5 py-2 hover:bg-ink-100 dark:hover:bg-white/5">
+              <span class="material-symbols-outlined text-[16px]">content_copy</span>
+              Duplicate as draft
+            </button>
+          </form>
 
-    <!-- Footer with Address & Terms -->
-    <div class="mt-6 pt-4 border-t border-slate-100 grid grid-cols-2 gap-4">
-      <div class="space-y-1">
-        <div class="flex items-center gap-2 text-[10px] text-slate-900">
-          <span class="material-symbols-outlined text-slate-800" style="font-size:14px">location_on</span>
-          <span>{{ company.name }} • {{ company.address }}</span>
+          {% if invoice.bill_to.email %}
+          <form method="POST" action="{{ url_for('invoices.email_invoice', invoice_id=invoice.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+            <button type="submit" class="w-full text-left flex items-center gap-2 px-3.5 py-2 hover:bg-ink-100 dark:hover:bg-white/5">
+              <span class="material-symbols-outlined text-[16px]">mail</span>
+              Email invoice
+            </button>
+          </form>
+          {% if can_pay %}
+          <form method="POST" action="{{ url_for('invoices.remind_invoice', invoice_id=invoice.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+            <button type="submit" class="w-full text-left flex items-center gap-2 px-3.5 py-2 hover:bg-ink-100 dark:hover:bg-white/5">
+              <span class="material-symbols-outlined text-[16px]">notifications_active</span>
+              Send reminder
+            </button>
+          </form>
+          {% endif %}
+          {% endif %}
+
+          {% if public_url %}
+          <button type="button" onclick="navigator.clipboard && navigator.clipboard.writeText('{{ public_url }}')" class="w-full text-left flex items-center gap-2 px-3.5 py-2 hover:bg-ink-100 dark:hover:bg-white/5 text-opal-600">
+            <span class="material-symbols-outlined text-[16px]">link</span>
+            Copy public link
+          </button>
+          <form method="POST" action="{{ url_for('invoices.revoke_public_link', invoice_id=invoice.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+            <button type="submit" class="w-full text-left flex items-center gap-2 px-3.5 py-2 hover:bg-ink-100 dark:hover:bg-white/5 text-[#B42318]">
+              <span class="material-symbols-outlined text-[16px]">link_off</span>
+              Revoke public link
+            </button>
+          </form>
+          {% else %}
+          <form method="POST" action="{{ url_for('invoices.create_public_link', invoice_id=invoice.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+            <button type="submit" class="w-full text-left flex items-center gap-2 px-3.5 py-2 hover:bg-ink-100 dark:hover:bg-white/5">
+              <span class="material-symbols-outlined text-[16px]">add_link</span>
+              Create public link
+            </button>
+          </form>
+          {% endif %}
+
+          {% if can_void %}
+          <button type="button" @click="menuOpen = false; voidOpen = true"
+                  class="w-full text-left flex items-center gap-2 px-3.5 py-2 text-[#B42318] hover:bg-[#FDE7E5]/60">
+            <span class="material-symbols-outlined text-[16px]">block</span>
+            Void invoice
+          </button>
+          {% endif %}
         </div>
-        <div class="flex items-center gap-2 text-[10px] text-slate-900">
-          <span class="material-symbols-outlined text-slate-800" style="font-size:14px">call</span>
-          <span>{{ company.phones }}</span>
-        </div>
-        <div class="flex items-center gap-2 text-[10px] text-slate-900">
-          <span class="material-symbols-outlined text-slate-800" style="font-size:14px">mail</span>
-          <span>{{ company.email }}</span>
-        </div>
-      </div>
-      <div class="text-[9px] text-slate-800 leading-relaxed">
-        <p class="font-semibold text-slate-900 uppercase mb-1">Terms & Conditions</p>
-        {% for term in company.terms %}
-        <p>{{ loop.index }}. {{ term }}</p>
-        {% endfor %}
       </div>
     </div>
   </div>
+
+  <!-- Main Grid: Document (left) + Customer / Payments / Timeline (right) -->
+  <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+    <!-- Document Sheet -->
+    <div class="lg:col-span-8">
+      <div class="invoice-sheet card p-8 relative overflow-hidden">
+        {% if (invoice.status or '')|lower == 'void' %}
+        <div class="absolute inset-0 flex items-center justify-center pointer-events-none">
+          <span class="text-7xl font-black text-[#B42318]/15 -rotate-12 tracking-widest">VOID</span>
+        </div>
+        {% elif invoice.balance_minor == 0 and (invoice.status or '')|lower == 'paid' %}
+        <div class="absolute inset-0 flex items-center justify-center pointer-events-none">
+          <span class="text-7xl font-black text-[#0E7A3E]/10 -rotate-12 tracking-widest">PAID</span>
+        </div>
+        {% endif %}
+
+        <div class="flex justify-between items-start pb-6 mb-6 border-b-2 border-opal-600">
+          <div class="space-y-2">
+            <img src="{{ company.logo_url if company.logo_url else url_for('static', filename='uploads/Logo opalpixel_1.png') }}" alt="{{ company.name }}" class="h-12 w-auto object-contain" />
+            <div class="text-xs text-ink-500">
+              <div class="font-semibold text-ink-900">{{ company.name }}</div>
+              {% if company.address %}<div>{{ company.address }}</div>{% endif %}
+              {% if company.phones or company.email %}<div>{{ company.phones }}{% if company.phones and company.email %} · {% endif %}{{ company.email }}</div>{% endif %}
+            </div>
+          </div>
+          <div class="text-right">
+            <h2 class="text-2xl font-bold tracking-tight text-ink-900">INVOICE</h2>
+            <p class="font-mono text-xs font-semibold text-opal-600">{{ invoice.invoice_number }}</p>
+            <p class="text-[11px] text-ink-500 mt-2">
+              Issued: {{ (invoice.issue_date or invoice.date_created).strftime('%d %b %Y') if (invoice.issue_date or invoice.date_created) else '—' }}
+            </p>
+            {% if invoice.due_date %}
+            <p class="text-[11px] text-ink-500">Due: {{ invoice.due_date.strftime('%d %b %Y') }}</p>
+            {% endif %}
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-6 mb-7">
+          <div>
+            <p class="text-[10px] font-semibold uppercase tracking-wider text-ink-500 mb-1">Bill To</p>
+            <p class="text-sm font-bold text-ink-900">{{ bt.name }}</p>
+            {% if bt.company %}<p class="text-xs text-ink-700">{{ bt.company }}</p>{% endif %}
+            {% if bt.email %}<p class="text-xs text-ink-500">{{ bt.email }}</p>{% endif %}
+            {% if bt.phone %}<p class="text-xs text-ink-500">{{ bt.phone }}</p>{% endif %}
+            {% if bt.address %}<p class="text-xs text-ink-500">{{ bt.address }}</p>{% endif %}
+            {% if bt.tin %}<p class="text-xs text-ink-500">TIN: {{ bt.tin }}</p>{% endif %}
+          </div>
+          <div class="text-right">
+            <p class="text-[10px] font-semibold uppercase tracking-wider text-ink-500 mb-1">Balance Due</p>
+            <p class="text-2xl font-bold tabular-nums text-ink-900">{{ invoice.balance_minor|money }}</p>
+            <p class="text-[11px] text-ink-500 mt-2">Prepared by: {{ invoice.creator.full_name if invoice.creator else 'System' }}</p>
+          </div>
+        </div>
+
+        <table class="w-full text-left text-xs mb-6">
+          <thead>
+            <tr class="border-b border-ink-300 text-[10px] uppercase tracking-wider text-ink-500">
+              <th class="py-2.5 font-semibold">Description</th>
+              <th class="py-2.5 font-semibold text-center">Qty</th>
+              <th class="py-2.5 font-semibold text-right">Unit price</th>
+              <th class="py-2.5 font-semibold text-right">Total</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-ink-100">
+            {% for item in invoice.items %}
+            <tr>
+              <td class="py-3 font-medium text-ink-900">{{ item.description }}</td>
+              <td class="py-3 text-center tabular-nums">{{ item.quantity }}</td>
+              <td class="py-3 text-right tabular-nums">{{ item.unit_price_minor|money }}</td>
+              <td class="py-3 text-right font-semibold tabular-nums">{{ item.line_total_minor|money }}</td>
+            </tr>
+            {% else %}
+            <tr>
+              <td colspan="4" class="py-4 text-center text-ink-500">No line items.</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+
+        <div class="flex flex-col items-end gap-1.5 text-xs border-t border-ink-300/60 pt-4">
+          <div class="flex justify-between w-56">
+            <span class="text-ink-500">Subtotal</span>
+            <span class="font-semibold tabular-nums">{{ invoice.subtotal_minor|money }}</span>
+          </div>
+          {% if invoice.discount_minor %}
+          <div class="flex justify-between w-56">
+            <span class="text-ink-500">Discount</span>
+            <span class="font-semibold tabular-nums">-{{ invoice.discount_minor|money }}</span>
+          </div>
+          {% endif %}
+          <div class="flex justify-between w-56">
+            <span class="text-ink-500">Tax ({{ '%.1f'|format(invoice.tax_rate or 0) }}%)</span>
+            <span class="font-semibold tabular-nums">{{ invoice.tax_amount_minor|money }}</span>
+          </div>
+          <div class="flex justify-between w-56 text-sm font-bold pt-2 mt-1 border-t border-ink-300/60">
+            <span>Total</span>
+            <span class="tabular-nums">{{ invoice.total_minor|money }}</span>
+          </div>
+          <div class="flex justify-between w-56 text-ink-500">
+            <span>Paid to date</span>
+            <span class="tabular-nums">{{ invoice.paid_minor|money }}</span>
+          </div>
+          <div class="flex justify-between w-56 font-bold text-ink-900">
+            <span>Balance due</span>
+            <span class="tabular-nums">{{ invoice.balance_minor|money }}</span>
+          </div>
+        </div>
+
+        {% if invoice.notes %}
+        <div class="mt-5 p-3 rounded-lg bg-ink-100/50 text-xs text-ink-700">
+          <span class="font-semibold">Notes:</span> {{ invoice.notes }}
+        </div>
+        {% endif %}
+
+        <!-- Payment details & Terms footer -->
+        <div class="mt-8 pt-4 border-t border-ink-100 grid grid-cols-1 sm:grid-cols-2 gap-4 text-[10px] text-ink-500">
+          <div>
+            <p class="font-semibold uppercase text-ink-700 mb-1">Payment Accounts</p>
+            {% if company.payment_accounts %}
+              {% for acct in company.payment_accounts %}
+              <p>{{ acct.label }}: {{ acct.number }}{% if acct.account_name %} ({{ acct.account_name }}){% endif %}</p>
+              {% endfor %}
+            {% else %}
+              {% if company.bank_name %}<p>Bank: {{ company.bank_name }} {{ company.account_number }} ({{ company.account_name }})</p>{% endif %}
+              {% if company.momo_number %}<p>MoMo: {{ company.momo_number }} ({{ company.momo_name }})</p>{% endif %}
+            {% endif %}
+          </div>
+          <div>
+            <p class="font-semibold uppercase text-ink-700 mb-1">Terms &amp; Conditions</p>
+            {% for term in company.terms %}
+            <p>{{ loop.index }}. {{ term }}</p>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right Sidebar: Customer, Payments, Timeline -->
+    <div class="no-print lg:col-span-4 space-y-5">
+      <!-- Customer card -->
+      <div class="card p-5 space-y-2 text-sm">
+        <div class="flex items-center justify-between">
+          <h3 class="text-xs font-semibold uppercase tracking-wider text-ink-500">Customer</h3>
+          {% if invoice.customer_id %}
+          <a href="{{ url_for('customers.profile', customer_id=invoice.customer_id) }}" class="text-xs font-semibold text-opal-600 hover:underline">View profile ↗</a>
+          {% endif %}
+        </div>
+        <div class="font-semibold text-ink-900 dark:text-white">{{ bt.name }}</div>
+        {% if bt.email %}<div class="text-xs text-ink-500">{{ bt.email }}</div>{% endif %}
+        {% if bt.phone %}<div class="text-xs text-ink-500">{{ bt.phone }}</div>{% endif %}
+        {% if bt.address %}<div class="text-xs text-ink-500">{{ bt.address }}</div>{% endif %}
+      </div>
+
+      <!-- Payments list -->
+      <div class="card p-5 space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-xs font-semibold uppercase tracking-wider text-ink-500">Payments ({{ receipts|length }})</h3>
+          <span class="text-xs font-medium text-ink-500">Plan: {{ invoice.payment_plan or '70/30' }}</span>
+        </div>
+
+        {% if invoice.deposit_due_minor > 0 and invoice.payment_plan != 'full' %}
+        <div class="px-3 py-2 rounded-[10px] bg-[#FFF1D6] text-[#B26A00] text-xs font-medium flex justify-between">
+          <span>Deposit due ({{ invoice.deposit_pct }}%)</span>
+          <span class="font-semibold tabular-nums">{{ invoice.deposit_due_minor|money }}</span>
+        </div>
+        {% endif %}
+
+        {% if receipts %}
+        <div class="divide-y divide-ink-100 dark:divide-darkborder">
+          {% for rec in receipts %}
+          <div class="py-2.5 flex items-start justify-between gap-2 text-xs">
+            <div>
+              <div class="font-semibold text-ink-900 dark:text-white">
+                {{ rec.amount_minor|money }}
+                <span class="ml-1 font-normal text-ink-500 capitalize">{{ rec.kind }}</span>
+              </div>
+              <div class="text-[11px] text-ink-500">
+                {{ rec.payment_date.strftime('%d %b %Y') if rec.payment_date else '' }} · {{ (rec.method or 'momo')|upper }}
+                {% if rec.reference %} · ref {{ rec.reference }}{% endif %}
+              </div>
+              <div class="font-mono text-[11px] text-ink-500">{{ rec.receipt_number }}</div>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <a href="{{ url_for('invoices.view_payment', receipt_id=rec.id) }}" class="text-opal-600 font-semibold hover:underline">Receipt</a>
+              <a href="{{ url_for('invoices.receipt_pdf', receipt_id=rec.id) }}" class="text-ink-500 hover:text-ink-900">PDF</a>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}
+        <p class="text-xs text-ink-500">No payments recorded yet.</p>
+        {% endif %}
+
+        <div class="pt-2 border-t border-ink-300/60 dark:border-darkborder flex justify-between text-xs font-semibold">
+          <span>Remaining balance</span>
+          <span class="tabular-nums">{{ invoice.balance_minor|money }}</span>
+        </div>
+      </div>
+
+      <!-- Timeline -->
+      <div class="card p-5 space-y-3">
+        <h3 class="text-xs font-semibold uppercase tracking-wider text-ink-500">Timeline</h3>
+        {% if timeline %}
+        <div class="space-y-2.5 text-xs">
+          {% for ev in timeline %}
+          <div class="flex items-start gap-2">
+            <span class="size-2 rounded-full bg-opal-600 mt-1.5 shrink-0"></span>
+            <div>
+              <p class="text-ink-900 dark:text-white font-medium">{{ ev.summary }}</p>
+              <p class="text-[11px] text-ink-500">{{ timeline_actors.get(ev.actor_id|string) if (timeline_actors is defined and ev.actor_id) else ev.actor_name }} · {{ ev.created_at.strftime('%d %b %Y %H:%M') if ev.created_at else '' }}</p>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}
+        <p class="text-xs text-ink-500">Created {{ invoice.date_created.strftime('%d %b %Y') if invoice.date_created else '' }}.</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <!-- Record Payment Modal (W6) -->
+  {% if can_pay %}
+  <div x-show="payOpen" x-cloak class="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" @click.self="payOpen = false">
+    <div class="w-full max-w-md bg-white dark:bg-darkcard rounded-[10px] border border-ink-300 dark:border-darkborder shadow-2xl p-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-base font-semibold text-ink-900 dark:text-white">Record payment · {{ invoice.invoice_number }}</h2>
+          <p class="text-xs text-ink-500">Balance due: <strong class="tabular-nums">{{ invoice.balance_minor|money }}</strong></p>
+        </div>
+        <button type="button" @click="payOpen = false" class="p-1 rounded text-ink-500 hover:bg-ink-100">
+          <span class="material-symbols-outlined text-[20px]">close</span>
+        </button>
+      </div>
+
+      <form method="POST" action="{{ url_for('invoices.pay', invoice_id=invoice.id) }}" class="space-y-4">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+
+        <div>
+          <label class="block text-xs font-medium text-ink-500 mb-1.5">Amount ({{ company.currency_symbol }})</label>
+          <input id="payAmountInput" type="number" name="amount" step="0.01" min="0.01"
+                 max="{{ '%.2f'|format(invoice.balance_minor / 100) }}"
+                 value="{{ '%.2f'|format((invoice.deposit_due_minor if invoice.deposit_due_minor > 0 and invoice.paid_minor == 0 and invoice.payment_plan != 'full' else invoice.balance_minor) / 100) }}"
+                 required class="input-ui tabular-nums font-semibold" />
+          <div class="flex flex-wrap gap-2 mt-2 text-xs">
+            {% if invoice.deposit_due_minor > 0 and invoice.deposit_due_minor < invoice.balance_minor %}
+            <button type="button" onclick="document.getElementById('payAmountInput').value='{{ '%.2f'|format(invoice.deposit_due_minor / 100) }}'" class="btn-secondary !min-h-[30px] !px-2.5 text-xs">
+              Deposit {{ invoice.deposit_pct }}% ({{ invoice.deposit_due_minor|money }})
+            </button>
+            {% endif %}
+            <button type="button" onclick="document.getElementById('payAmountInput').value='{{ '%.2f'|format(invoice.balance_minor / 100) }}'" class="btn-secondary !min-h-[30px] !px-2.5 text-xs">
+              Full balance ({{ invoice.balance_minor|money }})
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium text-ink-500 mb-1.5">Method</label>
+          <div class="grid grid-cols-4 gap-2 text-xs">
+            {% for m, lbl in [('momo', 'MoMo'), ('bank', 'Bank'), ('cash', 'Cash'), ('other', 'Other')] %}
+            <label class="flex items-center justify-center gap-1.5 py-2 rounded-[10px] border border-ink-300 dark:border-darkborder cursor-pointer">
+              <input type="radio" name="method" value="{{ m }}" {% if loop.first %}checked{% endif %} class="accent-opal-600" />
+              <span>{{ lbl }}</span>
+            </label>
+            {% endfor %}
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-ink-500 mb-1">Reference</label>
+            <input type="text" name="reference" placeholder="MoMo txn / bank ref" class="input-ui" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-ink-500 mb-1">Payment date</label>
+            <input type="date" name="payment_date" value="{{ today_str }}" class="input-ui" />
+          </div>
+        </div>
+
+        {% if bt.email %}
+        <label class="flex items-center gap-2 text-xs text-ink-700 dark:text-[#ECEDEF] cursor-pointer">
+          <input type="checkbox" name="email_receipt" value="1" checked class="rounded border-ink-300 text-opal-600 focus:ring-opal-600" />
+          <span>Email receipt to {{ bt.email }}</span>
+        </label>
+        {% endif %}
+
+        <div class="flex justify-end gap-2 pt-2 border-t border-ink-300/60 dark:border-darkborder">
+          <button type="button" @click="payOpen = false" class="btn-secondary">Cancel</button>
+          <button type="submit" class="btn-primary">Record payment</button>
+        </div>
+      </form>
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- Void Invoice Modal (admin) -->
+  {% if can_void %}
+  <div x-show="voidOpen" x-cloak class="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" @click.self="voidOpen = false">
+    <div class="w-full max-w-md bg-white dark:bg-darkcard rounded-[10px] border border-ink-300 dark:border-darkborder shadow-2xl p-6 space-y-4">
+      <h2 class="text-base font-semibold text-ink-900 dark:text-white">Void invoice {{ invoice.invoice_number }}</h2>
+      <p class="text-xs text-ink-500">Voided invoices remain in the audit trail and reports as void, and cannot accept payments.</p>
+      <form method="POST" action="{{ url_for('invoices.void', invoice_id=invoice.id) }}" class="space-y-4">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+        <div>
+          <label class="block text-xs font-medium text-ink-500 mb-1">Reason <span class="text-[#B42318]">*</span></label>
+          <input type="text" name="reason" required placeholder="e.g. Duplicate invoice or revised scope" class="input-ui" />
+        </div>
+        <div class="flex justify-end gap-2">
+          <button type="button" @click="voidOpen = false" class="btn-secondary">Cancel</button>
+          <button type="submit" class="btn-danger">Void invoice</button>
+        </div>
+      </form>
+    </div>
+  </div>
+  {% endif %}
 </div>
-<script src="https://unpkg.com/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
-<script src="https://unpkg.com/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
-<script>
-  document.addEventListener('DOMContentLoaded', () => {
-    const downloadBtn = document.getElementById('downloadInvoice');
-    if (downloadBtn) {
-      downloadBtn.addEventListener('click', async () => {
-        // Show loading state
-        const originalText = downloadBtn.innerHTML;
-        downloadBtn.innerHTML = '<span class="material-symbols-outlined animate-spin text-sm">refresh</span> Generating...';
-        downloadBtn.disabled = true;
-        
-        try {
-          // Check if libraries are loaded
-          if (typeof html2canvas === 'undefined') {
-            throw new Error('html2canvas library not loaded');
-          }
-          if (typeof window.jspdf === 'undefined') {
-            throw new Error('jsPDF library not loaded');
-          }
-          
-          const { jsPDF } = window.jspdf;
-          const sheet = document.querySelector('.a5-sheet');
-          if (!sheet) {
-            throw new Error('Invoice sheet not found');
-          }
-          
-          // Wait for all fonts to be fully loaded before capture
-          await document.fonts.ready;
-          
-          // Generate canvas from HTML with optimized settings
-          const canvas = await html2canvas(sheet, { 
-            scale: 3,  // Higher scale for sharper text
-            useCORS: true,
-            allowTaint: true,
-            logging: false,
-            backgroundColor: '#ffffff',
-            windowWidth: sheet.scrollWidth,
-            windowHeight: sheet.scrollHeight,
-            onclone: function(clonedDoc) {
-              // Ensure font is applied in cloned document
-              var el = clonedDoc.querySelector('.a5-sheet');
-              if (el) el.style.fontFamily = "'Inter', 'Noto Sans', sans-serif";
-            }
-          });
-          
-          // Use PNG for better text quality
-          const imgData = canvas.toDataURL('image/png');
-          
-          // A5 dimensions in points: 419.53 x 595.28
-          const pdf = new jsPDF({
-            orientation: 'portrait',
-            unit: 'pt',
-            format: 'a5',
-            compress: true
-          });
-          
-          const pageWidth = pdf.internal.pageSize.getWidth();
-          const pageHeight = pdf.internal.pageSize.getHeight();
-          
-          // Calculate dimensions maintaining aspect ratio
-          const canvasRatio = canvas.height / canvas.width;
-          let imgWidth = pageWidth;
-          let imgHeight = imgWidth * canvasRatio;
-          
-          // If image is taller than page, scale by height instead
-          if (imgHeight > pageHeight) {
-            imgHeight = pageHeight;
-            imgWidth = imgHeight / canvasRatio;
-          }
-          
-          // Center the image on the page
-          const xOffset = (pageWidth - imgWidth) / 2;
-          const yOffset = (pageHeight - imgHeight) / 2;
-          
-          pdf.addImage(imgData, 'PNG', xOffset, yOffset, imgWidth, imgHeight);
-          
-          pdf.save(`{{ invoice.client_name }}-{{ invoice.invoice_number or ('OPL-%04d'|format(invoice.id) ~ '-' ~ invoice.date_created.strftime('%y')) }}.pdf`);
-        } catch (error) {
-          console.error('PDF generation failed:', error);
-          alert('Failed to generate PDF: ' + error.message);
-        } finally {
-          downloadBtn.innerHTML = originalText;
-          downloadBtn.disabled = false;
-        }
-      });
-    }
-  });
-</script>
 {% endblock %}

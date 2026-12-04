@@ -1,61 +1,195 @@
-{% extends "base_admin.html" %}
+{% extends "base.html" %}
+{% from "components/ui.html" import status_pill, page_header, empty_state %}
+
+{% block title %}Invoices — {{ company.name }}{% endblock %}
 
 {% block content %}
-<div class="space-y-6">
-    <div class="flex justify-between items-center">
-        <h2 class="text-2xl font-bold dark:text-white">All Invoices</h2>
-        <a href="{{ url_for('invoices.create') }}" class="bg-accent text-white neon-glow px-4 py-2 rounded-lg hover:bg-accent-dark font-bold">
-            Create Invoice
-        </a>
-    </div>
+{% call page_header("Invoices" if is_admin_view else "My Invoices", "Search, filter, download PDFs, and manage payments") %}
+  {% if is_admin_view %}
+  <a href="{{ url_for('exports.invoices_csv') }}" class="btn-secondary">
+    <span class="material-symbols-outlined text-[18px]">download</span>
+    <span>Export CSV</span>
+  </a>
+  {% endif %}
+  <a href="{{ url_for('invoices.create') }}" class="btn-primary">
+    <span class="material-symbols-outlined text-[18px]">add</span>
+    <span>New invoice</span>
+  </a>
+{% endcall %}
 
-    <div class="bg-white dark:bg-surface-card-dark rounded-xl border border-neutral-200 dark:border-white/10 shadow-sm overflow-hidden">
-        <div class="overflow-x-auto">
-            <table class="w-full text-left">
-                <thead class="bg-neutral-50 dark:bg-white/5 text-neutral-500 dark:text-neutral-400 text-[11px] font-bold uppercase tracking-wider">
-                    <tr>
-                        <th class="px-6 py-4">ID</th>
-                        <th class="px-6 py-4">Client</th>
-                        <th class="px-6 py-4">Amount</th>
-                        <th class="px-6 py-4">Date</th>
-                        <th class="px-6 py-4">Status</th>
-                        <th class="px-6 py-4">Actions</th>
-                    </tr>
-                </thead>
-                <tbody class="divide-y divide-neutral-200 dark:divide-white/5">
-                    {% for invoice in invoices %}
-                    <tr class="hover:bg-neutral-50 dark:hover:bg-white/5 transition-colors">
-                        <td class="px-6 py-4 font-bold dark:text-white text-sm">{{ invoice.invoice_number or ('#INV-' ~ invoice.id) }}</td>
-                        <td class="px-6 py-4 text-sm">{{ invoice.client_name }}</td>
-                        <td class="px-6 py-4 font-bold dark:text-white text-sm">GH₵{{ "%.2f"|format(invoice.amount) }}</td>
-                        <td class="px-6 py-4 text-sm text-neutral-500 dark:text-neutral-400">{{ invoice.date_created.strftime('%b %d, %Y') }}</td>
-                        <td class="px-6 py-4">
-                            {% if invoice.status == 'Paid' %}
-                                <span class="px-2 py-1 rounded-full text-xs font-bold bg-accent text-white">Paid</span>
-                            {% else %}
-                                <span class="px-2 py-1 rounded-full text-xs font-bold bg-neutral-200 dark:bg-neutral-700 text-neutral-700 dark:text-neutral-300">Pending</span>
-                            {% endif %}
-                        </td>
-                        <td class="px-6 py-4 space-x-3">
-                            <a href="{{ url_for('invoices.view', invoice_id=invoice.id) }}" class="text-accent dark:text-accent-light font-bold text-xs hover:underline">View</a>
-                            {% if invoice.status == 'Pending' %}
-                                <form action="{{ url_for('invoices.pay', invoice_id=invoice.id) }}" method="POST" class="inline">
-                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-                                    <button class="text-accent dark:text-accent-light font-bold text-xs hover:underline">Mark Paid</button>
-                                </form>
-                            {% else %}
-                                <a href="{{ url_for('invoices.view_receipt', invoice_id=invoice.id) }}" class="text-accent dark:text-accent-light font-bold text-xs hover:underline">Receipt</a>
-                            {% endif %}
-                            <form action="{{ url_for('invoices.delete', invoice_id=invoice.id) }}" method="POST" onsubmit="return confirm('Delete this invoice?');" class="inline">
-                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-                                <button class="text-red-500 hover:text-red-700 font-bold text-xs hover:underline">Delete</button>
-                            </form>
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
+<!-- Search & Filters -->
+<form method="GET" action="{{ url_for(list_endpoint) }}" class="card p-4 mb-4 space-y-3">
+  <div class="grid sm:grid-cols-2 lg:grid-cols-5 gap-3">
+    <div class="lg:col-span-2 relative">
+      <span class="material-symbols-outlined text-[18px] text-ink-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none">search</span>
+      <input type="search" name="q" value="{{ filters.q }}" placeholder="Number, customer, phone…" class="input-ui !pl-9" />
     </div>
+    <select name="customer_id" class="input-ui">
+      <option value="">All customers</option>
+      {% for c in customers %}
+      <option value="{{ c.id }}" {{ 'selected' if filters.customer_id == (c.id|string) else '' }}>{{ c.display_name }}</option>
+      {% endfor %}
+    </select>
+    <input type="date" name="date_from" value="{{ filters.date_from }}" class="input-ui" title="From date" />
+    <div class="flex gap-2">
+      <input type="date" name="date_to" value="{{ filters.date_to }}" class="input-ui flex-1" title="To date" />
+      <input type="hidden" name="status" value="{{ filters.status }}" />
+      <button type="submit" class="btn-secondary !px-3.5 shrink-0">Filter</button>
+    </div>
+  </div>
+
+  <!-- Status filter chips -->
+  <div class="flex flex-wrap gap-2 pt-1">
+    {% set chips = [
+      ('all', 'All', counts.all),
+      ('draft', 'Draft', counts.draft),
+      ('sent', 'Sent', counts.sent),
+      ('partial', 'Partial', counts.partial),
+      ('paid', 'Paid', counts.paid),
+      ('overdue', 'Overdue', counts.overdue),
+      ('void', 'Void', counts.void),
+    ] %}
+    {% for key, label, cnt in chips %}
+    <a href="{{ url_for(list_endpoint, status=key, q=filters.q, customer_id=filters.customer_id, date_from=filters.date_from, date_to=filters.date_to) }}"
+       class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors {% if filters.status == key %}bg-ink-900 text-white border-ink-900 dark:bg-white dark:text-ink-900{% else %}bg-white dark:bg-darkcard text-ink-700 dark:text-[#ECEDEF] border-ink-300/80 dark:border-darkborder hover:bg-ink-100 dark:hover:bg-white/5{% endif %}">
+      <span>{{ label }}</span>
+      <span class="tabular-nums opacity-75">{{ cnt }}</span>
+    </a>
+    {% endfor %}
+  </div>
+</form>
+
+{% if invoices %}
+<!-- Desktop Table -->
+<div class="hidden md:block card overflow-visible">
+  <div class="overflow-x-auto">
+    <table class="w-full text-left text-sm">
+      <thead class="bg-paper dark:bg-white/5 text-[11px] font-semibold uppercase tracking-wider text-ink-500 border-b border-ink-300/60 dark:border-darkborder">
+        <tr>
+          <th class="px-4 py-3">Number</th>
+          <th class="px-4 py-3">Customer</th>
+          <th class="px-4 py-3">Issued</th>
+          <th class="px-4 py-3">Due</th>
+          <th class="px-4 py-3 text-right">Total</th>
+          <th class="px-4 py-3 text-right">Balance</th>
+          <th class="px-4 py-3">Status</th>
+          <th class="px-4 py-3 text-right">Actions</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-ink-300/50 dark:divide-darkborder">
+        {% for inv in invoices %}
+        {% set st_lower = (inv.status or '')|lower %}
+        {% set can_edit = st_lower not in ['paid', 'partial', 'void'] and (inv.paid_minor or 0) == 0 %}
+        {% set can_pay = st_lower not in ['paid', 'void'] %}
+        <tr class="hover:bg-ink-100/40 dark:hover:bg-white/5 transition-colors">
+          <td class="px-4 py-3 font-mono text-xs font-semibold whitespace-nowrap">
+            <a href="{{ url_for('invoices.view', invoice_id=inv.id) }}" class="text-ink-900 dark:text-white hover:text-opal-600">
+              {{ inv.invoice_number or ('#INV-' ~ inv.id) }}
+            </a>
+          </td>
+          <td class="px-4 py-3 text-xs">
+            {% set cust = customers_map.get(inv.customer_id|string) if inv.customer_id else None %}
+            {% if inv.customer_id %}
+            <a href="{{ url_for('customers.profile', customer_id=inv.customer_id) }}" class="font-medium text-ink-900 dark:text-white hover:text-opal-600">
+              {{ cust.display_name if cust else inv.bill_to.name }}
+            </a>
+            {% else %}
+            <span class="font-medium text-ink-900 dark:text-white">{{ inv.bill_to.name }}</span>
+            {% endif %}
+          </td>
+          <td class="px-4 py-3 text-xs text-ink-500 whitespace-nowrap">{{ (inv.issue_date or inv.date_created).strftime('%d %b %Y') if (inv.issue_date or inv.date_created) else '—' }}</td>
+          <td class="px-4 py-3 text-xs text-ink-500 whitespace-nowrap">{{ inv.due_date.strftime('%d %b %Y') if inv.due_date else '—' }}</td>
+          <td class="px-4 py-3 text-right text-xs font-semibold tabular-nums whitespace-nowrap">{{ inv.total_minor|money }}</td>
+          <td class="px-4 py-3 text-right text-xs tabular-nums whitespace-nowrap text-ink-700 dark:text-[#ECEDEF]">{{ inv.balance_minor|money }}</td>
+          <td class="px-4 py-3 whitespace-nowrap">{{ status_pill(inv.status, inv.is_overdue) }}</td>
+          <td class="px-4 py-3 text-right whitespace-nowrap">
+            <div class="inline-flex items-center gap-1" x-data="{ open: false }">
+              <a href="{{ url_for('invoices.view', invoice_id=inv.id) }}" class="btn-ghost !min-h-[32px] !px-2 text-xs">View</a>
+              <a href="{{ url_for('invoices.invoice_pdf', invoice_id=inv.id) }}" class="btn-ghost !min-h-[32px] !px-2 text-xs" title="Download PDF">
+                <span class="material-symbols-outlined text-[16px]">picture_as_pdf</span>
+              </a>
+              <div class="relative">
+                <button type="button" @click="open = !open" class="btn-ghost !min-h-[32px] !px-2" title="More actions">
+                  <span class="material-symbols-outlined text-[18px]">more_horiz</span>
+                </button>
+                <div x-show="open" @click.outside="open = false" x-cloak
+                     class="absolute right-0 mt-1 w-44 bg-white dark:bg-darkcard border border-ink-300 dark:border-darkborder rounded-[10px] shadow-lg py-1 z-30 text-left text-xs">
+                  {% if can_edit %}
+                  <a href="{{ url_for('invoices.edit', invoice_id=inv.id) }}" class="block px-3 py-2 hover:bg-ink-100 dark:hover:bg-white/5">Edit</a>
+                  {% endif %}
+                  {% if st_lower == 'draft' %}
+                  <form method="POST" action="{{ url_for('invoices.send_invoice', invoice_id=inv.id) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                    <button type="submit" class="w-full text-left px-3 py-2 hover:bg-ink-100 dark:hover:bg-white/5">Mark as sent</button>
+                  </form>
+                  {% endif %}
+                  {% if can_pay %}
+                  <a href="{{ url_for('invoices.view', invoice_id=inv.id) }}#record-payment" class="block px-3 py-2 hover:bg-ink-100 dark:hover:bg-white/5 text-opal-600 font-medium">Record payment</a>
+                  {% endif %}
+                  <form method="POST" action="{{ url_for('invoices.duplicate', invoice_id=inv.id) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                    <button type="submit" class="w-full text-left px-3 py-2 hover:bg-ink-100 dark:hover:bg-white/5">Duplicate</button>
+                  </form>
+                  {% if can_edit %}
+                  <form method="POST" action="{{ url_for('invoices.delete', invoice_id=inv.id) }}" onsubmit="return confirm('Delete this invoice?');">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                    <button type="submit" class="w-full text-left px-3 py-2 text-[#B42318] hover:bg-[#FDE7E5]/40">Delete</button>
+                  </form>
+                  {% endif %}
+                </div>
+              </div>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
 </div>
+
+<!-- Mobile Cards -->
+<div class="md:hidden space-y-3">
+  {% for inv in invoices %}
+  <div class="card p-4 space-y-2">
+    <div class="flex items-start justify-between gap-2">
+      <div>
+        <a href="{{ url_for('invoices.view', invoice_id=inv.id) }}" class="font-mono text-sm font-semibold text-ink-900 dark:text-white">{{ inv.invoice_number }}</a>
+        <div class="text-xs text-ink-500 mt-0.5">{{ inv.bill_to.name }}</div>
+      </div>
+      {{ status_pill(inv.status, inv.is_overdue) }}
+    </div>
+    <div class="flex items-center justify-between pt-2 border-t border-ink-100 dark:border-darkborder text-xs">
+      <div>
+        <span class="text-ink-500">Total:</span> <strong class="tabular-nums">{{ inv.total_minor|money }}</strong>
+        <span class="text-ink-500 ml-2">Bal:</span> <strong class="tabular-nums">{{ inv.balance_minor|money }}</strong>
+      </div>
+      <div class="flex items-center gap-2">
+        <a href="{{ url_for('invoices.invoice_pdf', invoice_id=inv.id) }}" class="text-ink-500 hover:text-ink-900">PDF</a>
+        <a href="{{ url_for('invoices.view', invoice_id=inv.id) }}" class="text-opal-600 font-medium">Open →</a>
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+
+<!-- Pagination (25/page) -->
+{% if pages > 1 %}
+<div class="mt-4 flex items-center justify-between text-xs text-ink-500">
+  <span>Showing page {{ page }} of {{ pages }} ({{ total }} total)</span>
+  <div class="flex items-center gap-1.5">
+    {% if page > 1 %}
+    <a href="{{ url_for(list_endpoint, page=page-1, q=filters.q, status=filters.status, customer_id=filters.customer_id, date_from=filters.date_from, date_to=filters.date_to) }}" class="btn-secondary !min-h-[34px] !px-3">Previous</a>
+    {% endif %}
+    {% if page < pages %}
+    <a href="{{ url_for(list_endpoint, page=page+1, q=filters.q, status=filters.status, customer_id=filters.customer_id, date_from=filters.date_from, date_to=filters.date_to) }}" class="btn-secondary !min-h-[34px] !px-3">Next</a>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+
+{% else %}
+  {% call empty_state("receipt_long", "No matching invoices", "Adjust your filters or create a new invoice.") %}
+    <a href="{{ url_for('invoices.create') }}" class="btn-primary">New invoice</a>
+  {% endcall %}
+{% endif %}
 {% endblock %}

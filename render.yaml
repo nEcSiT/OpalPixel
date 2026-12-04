@@ -19,3 +19,23 @@ services:
         sync: false  # Optional: Cloudinary API key
       - key: CLOUDINARY_API_SECRET
         sync: false  # Optional: Cloudinary API secret
+      - key: SENDGRID_API_KEY
+        sync: false  # Optional: SendGrid API key for invoice/receipt emails
+      - key: MAIL_FROM
+        sync: false  # Optional: Sender email address
+
+  - type: cron
+    name: opalpixel-recurring
+    runtime: python
+    schedule: "0 6 * * *"
+    buildCommand: pip install -r requirements.txt
+    startCommand: python scripts/run_recurring.py
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.11
+      - key: FLASK_ENV
+        value: production
+      - key: SECRET_KEY
+        sync: false
+      - key: MONGODB_URI
+        sync: false
